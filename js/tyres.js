@@ -1,0 +1,60 @@
+/* Tyre wear, temperature and grip model */
+// grip/pace vs wear: gentle until the compound's cliff, then it drops away fast (soft first, hard last)
+const tfc = (w, t) => { const c = TYR[t].cliff; return w < c ? 1 - .06 * Math.pow(w / c, 1.5) : 1 - .06 - .34 * (w - c) / (100 - c); };
+// Working windows °C [lo, hi] – wider so normal pace stays in range
+const TWIN = [[85, 115], [90, 120], [95, 128], [65, 100], [35, 75]];
+// Softs still heat a bit faster than hards, but not aggressively
+const THEAT = [1.05, 1.0, 0.92, 0.95, 0.88];
+function tyreGrip(temp, t) {
+  const [lo, hi] = TWIN[t];
+  const peak = lo + (hi - lo) * 0.55;
+  if (temp < lo) {
+    const u = (lo - temp) / 50;
+    return Math.max(0.55, 1 - 0.45 * u * u);
+  }
+  if (temp > hi) {
+    // Mild loss just above window; only bites hard when well over
+    const u = (temp - hi) / 40;
+    return Math.max(0.7, 1 - 0.12 * u - 0.12 * u * u);
+  }
+  const span = (hi - lo) * 0.5;
+  const d = (temp - peak) / span;
+  return 1 - 0.03 * d * d;
+}
+function tyreAmb() {
+  // Cooler ambient so equilibrium sits mid-window, not above it
+  return [42, 24, 16][R.wxIdx] + (R.wxIdx === 0 ? 2 * Math.sin((R.t || 0) * 0.01) : 0);
+}
+function heatTyre(c, dt, fw, lat, brake, throttle, inPit) {
+  const t = c.t | 0;
+  const [lo, hi] = TWIN[t];
+  const amb = tyreAmb();
+  const speed = Math.abs(fw || c.v || 0);
+  // Lower heat input – only hard sliding / heavy braking builds excess temp
+  const latLoad = Math.min(1.5, Math.abs(lat || 0) / 110);
+  const roll = speed / VT;
+  const heatIn = THEAT[t] * (
+    latLoad * latLoad * 10 +
+    (brake ? 5 : 0) * Math.min(1, speed / 220) +
+    (throttle ? 2.8 : 0) * roll +
+    roll * roll * 2.2
+  );
+  const air = 1.0 + 2.8 * Math.min(1, speed / VT);
+  const rainCool = [1, 1.5, 2.0][R.wxIdx];
+  const pitCool = inPit ? 3.5 : 1;
+  const scCool = (R.sc || R.scPhase) ? 1.5 : 1;
+  const cool = (0.75 + air) * rainCool * pitCool * scCool;
+  c.tyreT = (c.tyreT == null ? 70 : c.tyreT) + (heatIn - cool * Math.max(0.2, (c.tyreT - amb) / 55)) * dt;
+  c.tyreT = Math.max(18, Math.min(145, c.tyreT));
+  if (c.tyreT < lo - 8 && latLoad > 0.4)
+    c.w = Math.min(100, (c.w || 0) + (lo - c.tyreT) * 0.003 * latLoad * dt);
+  // Blister only after sustained overheat well above the window
+  if (c.tyreT > hi + 12)
+    c.w = Math.min(100, (c.w || 0) + (c.tyreT - hi) * 0.006 * dt);
+}
+
+// Lateral grip vs speed = mechanical grip + downforce, and downforce grows with v².
+// Real F1: ~2 g in slow corners (mostly mechanical), 5–6 g flat-out in fast ones, i.e. top:low ≈ 2.75.
+// Anchored to the old linear curve at half top speed (≈173 u/s²) so mid-speed corners keep their balance.
+// Uses VT (per-track top speed) so low-VT circuits like Monaco, which run big wings, get more grip per km/h.
+const latBase = v => 120 * (1 + 1.75 * Math.pow(Math.min(1.3, Math.abs(v) / VT), 2));

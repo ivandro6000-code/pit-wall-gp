@@ -1,0 +1,70 @@
+/* Global game state and variables */
+
+// ── Global state ──────────────────────────────────────────────
+let N, L, step, X, Y, tx, ty, V, VRAW, CAMLO, tp, pp, PPx, PPy, bb, R = null, cfg, keys = {};
+// Weekend: practice → quali → race (grid from quali if available)
+const weekend = { ci: 0, tm: 0, laps: 5, grid: null, qualiBest: null };
+let DRS_ZONES = [];
+let PIT_BOX_IDX = 0;
+let WALL_SEGMENTS = [];
+let TYRE_FX = [], TYRE_SHAKE = 0, TYRE_FX_T = 0; // tyre-impact particles, camera shake
+let RAIN_DROPS = [], SPRAY = []; // screen-space rain + car spray in wet conditions
+let DEBRIS = []; // bodywork / carbon / rubber left after offs – can trigger SC
+let GRID_SLOTS = []; // race start grid boxes {D, off, pos, code, col, me}
+function spawnDebris(x, y, a, amount, speed, forceOnTrack) {
+  const n = Math.max(1, Math.min(14, amount | 0));
+  for (let k = 0; k < n; k++) {
+    const ang = a + (Math.random() - 0.5) * 2.8;
+    const sp = (speed || 40) * (0.3 + Math.random() * 0.9);
+    const kind = Math.random(); // carbon / bodywork / rubber
+    const cols = kind < 0.45 ? ['#1a1a1e', '#2a2a32', '#111']
+              : kind < 0.8 ? ['#c0c4cc', '#8a9098', '#e8eaee']
+              : ['#1c1c1c', '#2e2e2e', '#0d0d0d'];
+    DEBRIS.push({
+      x: x + (Math.random() - 0.5) * 18,
+      y: y + (Math.random() - 0.5) * 18,
+      vx: Math.cos(ang) * sp,
+      vy: Math.sin(ang) * sp,
+      a: Math.random() * 6.28,
+      av: (Math.random() - 0.5) * 8,
+      r: 2.5 + Math.random() * (kind < 0.45 ? 5 : 4),
+      w: 3 + Math.random() * 7,
+      h: 1.5 + Math.random() * 3.5,
+      col: cols[Math.random() * cols.length | 0],
+      life: 28 + Math.random() * 45,
+      onTrack: !!forceOnTrack || Math.random() < 0.4,
+      settled: false
+    });
+  }
+  if (DEBRIS.length > 90) DEBRIS.splice(0, DEBRIS.length - 90);
+}
+function tyreImpact(x, y, nx, ny, vo) {
+  const n = Math.min(40, 8 + vo * .15);
+  for (let k = 0; k < n; k++) {
+    const sp = 40 + Math.random() * vo * 1.2, a = Math.atan2(-ny, -nx) + (Math.random() - .5) * 2.4, dust = k % 3 === 0;
+    TYRE_FX.push({ x: x + nx * 6, y: y + ny * 6, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, l: 1, d: dust ? 1.4 : .9,
+      r: dust ? 6 + Math.random() * 8 : 1.5 + Math.random() * 2.5, dust });
+  }
+  TYRE_FX.push({ ring: 1, x: x + nx * 8, y: y + ny * 8, l: 1, d: .45, r: 6 });
+  for (const t of TYRE_PTS) if (Math.hypot(t[0] - x, t[1] - y) < 45) t[3] = 1;   // knock nearby tyres
+  TYRE_SHAKE = Math.max(TYRE_SHAKE, Math.min(14, vo * .06));
+}
+let TYRE_S = new Int8Array(0), TYRE_PTS = []; // tyre barrier side per sample + drawn stacks
+// Barrier layout – one set of numbers shared by drawing, tyre stacks and collision.
+// All distances are measured outwards from the track EDGE (W/2).
+const CAR_HW = 7, TYRE_R = 5.2;     // car half-width, tyre stack radius
+let WALL_IN = 46, WALL_OUT = 52;    // visible wall: inner / outer face
+let TYRE_ROWS = [41, 32];           // tyre stack row centres (against the wall)
+let RUN_IN = 4, RUN_OUT = 46;       // gravel / tarmac run-off band
+let KERB_W = 12;                    // kerb band width
+let LIM_N = new Float32Array(0), LIM_P = new Float32Array(0); // car-centre limit per sample, side -1 / +1
+const wallLim = (i, sd) => W / 2 + (sd > 0 ? LIM_P : LIM_N)[((i % N) + N) % N];
+let lastDrs = false;
+let RUN_T = null, RUN_S = null, RPG = null, RPT = null; // run-off type/side per sample, drawn paths
+let PS = 1, PLEN = 1; // pit lane side (+1/-1) and its length
+let MARSHALS = []; // {i, s, x, y, a, ph} track sample, side, world pos, facing, phase for wave
+let IS_STREET = false; // street circuit: tight walls, grey city surface, no grass
+let IS_NIGHT = false;  // night race: dark sky, floodlights
+let IS_SAND = false;   // desert tracks: sand runoff instead of gravel/grass
+let CURB_A = '#d22', CURB_B = '#fff'; // kerb stripe colours (set per track)
+let TREES = [], PICNICS = [], BUSHES = [], BUILDINGS = [], LAMPS = [], BOARDS = [], FLOWERS = [], PALMS = []; // scenery
