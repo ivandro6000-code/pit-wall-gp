@@ -153,7 +153,7 @@ function car(c) {
     g.fillRect(-21.5, -6.8, 5.5, 2.4);
     g.fillRect(-21.5, 4.4, 5.5, 2.4);
     const flapY = c.drs ? -9.2 : -6.2;
-    g.fillStyle = c.drs ? '#0a0' : rwCol;
+    g.fillStyle = c.drs ? 'rgb(26, 212, 26)' : rwCol;
     g.fillRect(-21.2, flapY, 5, 2.1);
     g.fillStyle = '#222';
     g.fillRect(-19.2, -5.5, 2.2, 11);
