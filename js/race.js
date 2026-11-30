@@ -164,7 +164,7 @@ function setup(ci, laps, tm, slot, ty0, mode) {
     startSfx: false, goSfx: false
   };
 
-  $('#wxInd').textContent = weather.icon + ' ' + weather.n;
+  $('#wxInd').textContent = weather.icon + ' ' + weatherName(wxIdx);
   const intro = mode === 'practice'
     ? 'Practice – in the garage. ↑ to leave, L for lap times & engineer feedback. Box anytime to debrief.'
     : mode === 'quali'
@@ -319,9 +319,9 @@ function setWeather(idx, why) {
   R.wxIdx = Math.max(0, Math.min(2, idx | 0));
   R.weather = WX[R.wxIdx];
   const el = $('#wxInd');
-  if (el) el.textContent = R.weather.icon + ' ' + R.weather.n;
+  if (el) el.textContent = R.weather.icon + ' ' + weatherName(R.wxIdx);
   if (prev === R.wxIdx) return;
-  const names = ['DRY', 'LIGHT RAIN', 'HEAVY RAIN'];
+  const names = [0, 1, 2].map(weatherName);
   eng('Race control / weather: ' + names[prev] + ' → ' + names[R.wxIdx] + (why ? ' – ' + why : ''));
   // AI reacts: box for wet tyres if rain hits, or risk slicks if it dries
   for (const c of R.cars) {

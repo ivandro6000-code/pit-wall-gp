@@ -515,16 +515,16 @@ function draw() {
   if (R.mode === 'race') {
     // Lap 1 until you've completed a full racing lap (D reaches L)
     const lapShow = Math.min(R.laps, Math.max(1, Math.floor(Math.max(0, m.D) / L) + 1));
-    if (!R.go) g.fillText(R.formation ? 'FORMATION LAP · tyres warming' : 'GRID · lights soon', 16, 58);
-    else g.fillText('LAP ' + lapShow + '/' + R.laps + '   ' + Math.round(m.v * .78) + ' km/h', 16, 58);
+    if (!R.go) g.fillText(R.formation ? tr('formationLap') : tr('gridSoon'), 16, 58);
+    else g.fillText(tr('lap') + ' ' + lapShow + '/' + R.laps + '   ' + Math.round(m.v * .78) + ' km/h', 16, 58);
   }
   else {
     const mm = Math.floor(Math.max(0, R.sessT) / 60), ss = Math.floor(Math.max(0, R.sessT) % 60);
-    g.fillText((R.mode === 'quali' ? 'QUALI ' : 'FP ') + mm + ':' + (ss < 10 ? '0' : '') + ss + '   ' + Math.round(m.v * .78) + ' km/h', 16, 58);
+    g.fillText((R.mode === 'quali' ? tr('qualifying') : tr('practice')) + ' ' + mm + ':' + (ss < 10 ? '0' : '') + ss + '   ' + Math.round(m.v * .78) + ' km/h', 16, 58);
   }
 
   g.fillStyle = R.weather.icon === '☀️' ? '#ff0' : '#6ab0ff';
-  g.fillText(R.weather.icon + ' ' + R.weather.n + (IS_NIGHT ? '  🌙 NIGHT' : ''), 16, 76);
+  g.fillText(R.weather.icon + ' ' + weatherName(R.wxIdx) + (IS_NIGHT ? '  🌙 ' + tr('night') : ''), 16, 76);
   // Live flag status
   if (R.flag === 4) { g.fillStyle = '#f33'; g.fillText('🔴 RED', 110, 76); }
   else if (R.scPhase === 'vsc') { g.fillStyle = '#f90'; g.fillText('🟠 VSC', 110, 76); }
@@ -536,13 +536,13 @@ function draw() {
   g.fillStyle = T.c;
   g.beginPath(); g.arc(23, 92, 7, 0, 6.3); g.fill();
   g.fillStyle = '#fff';
-  g.fillText(T.n + (m.punc ? ' FLAT!' : ' ' + Math.round(100 - m.w) + '%') + '  ' + Math.round(m.tyreT) + '°C', 36, 97);
+  g.fillText(tyreName(m.t) + (m.punc ? ' FLAT!' : ' ' + Math.round(100 - m.w) + '%') + '  ' + Math.round(m.tyreT) + '°C', 36, 97);
   box(16, 106, 152, 6, '#fff4');
   box(16, 106, 152 * (1 - m.w / 100), 6, m.w > 75 ? '#f44' : '#4d4');
   {
     const [lo, hi] = TWIN[m.t], tc = m.tyreT < lo ? '#6cf' : m.tyreT > hi ? '#f44' : '#4d4';
     g.fillStyle = tc;
-    g.fillText(m.tyreT < lo ? 'COLD' : m.tyreT > hi ? 'HOT' : 'IN WINDOW', 16, 118);
+    g.fillText(m.tyreT < lo ? tr('cold') : m.tyreT > hi ? tr('hot') : tr('inWindow'), 16, 118);
   }
 
   g.fillStyle = '#0af';
@@ -579,11 +579,11 @@ function draw() {
     g.font = '13px system-ui';
   } else {
     g.fillStyle = '#555';
-    g.fillText('PIT OFF (P to arm)', 16, 164);
+    g.fillText(tr('pitOff'), 16, 164);
   }
 
   g.fillStyle = '#fff';
-  g.fillText('Last ' + (m.last ? fmt(m.last) : '–') + '  Best ' + (m.best ? fmt(m.best) : '–'), 16, 180);
+  g.fillText(tr('last') + ' ' + (m.last ? fmt(m.last) : '–') + '  ' + tr('best') + ' ' + (m.best ? fmt(m.best) : '–'), 16, 180);
 
   if (R.mode !== 'race' && m.garage) {
     const panelX = 16, panelY = 200, pw = 300;
@@ -592,9 +592,9 @@ function draw() {
     g.strokeStyle = '#e10600'; g.lineWidth = 2;
     g.strokeRect(panelX, panelY, pw, 168);
     g.fillStyle = '#fff'; g.font = 'bold 13px system-ui'; g.textAlign = 'left';
-    g.fillText(R.mode === 'quali' ? 'QUALI – GARAGE' : 'PRACTICE – GARAGE', panelX + 10, panelY + 18);
+    g.fillText(R.mode === 'quali' ? tr('garageQuali') : tr('garagePractice'), panelX + 10, panelY + 18);
     g.font = '11px system-ui'; g.fillStyle = '#aaa';
-    g.fillText('↑ leave pits   ·   L refresh debrief', panelX + 10, panelY + 34);
+    g.fillText(tr('leavePits'), panelX + 10, panelY + 34);
     g.fillStyle = '#8cf'; g.font = '12px system-ui';
     const tip = m.engTip || 'No laps yet. Go out, then box for feedback.';
     const words = tip.split(' ');
@@ -606,10 +606,10 @@ function draw() {
     }
     if (line) { g.fillText(line, panelX + 10, ly); ly += 14; }
     g.fillStyle = '#fff'; g.font = 'bold 11px system-ui';
-    g.fillText('LAP TIMES', panelX + 10, ly + 6);
+    g.fillText(tr('lapTimes'), panelX + 10, ly + 6);
     g.font = '12px system-ui';
     const logs = (m.lapLog || []).slice().reverse().slice(0, 5);
-    if (!logs.length) { g.fillStyle = '#888'; g.fillText('— none yet —', panelX + 10, ly + 22); }
+    if (!logs.length) { g.fillStyle = '#888'; g.fillText(tr('noneYet'), panelX + 10, ly + 22); }
     else logs.forEach((e, i) => {
       const y = ly + 22 + i * 14;
       const delta = m.best && e.t ? e.t - m.best : 0;
@@ -630,9 +630,9 @@ function draw() {
       g.fillText('S' + (s + 1) + ' ' + (t ? fmt(t) : '–'), sx + s * 58, sy);
     }
     g.fillStyle = '#666';
-    g.fillText('sectors', sx + 178, sy);
+    g.fillText(tr('sectors'), sx + 178, sy);
   }
-  g.fillText('Damage ' + Math.round(m.dmg) + '%', 16, 196);
+  g.fillText(tr('damage') + ' ' + Math.round(m.dmg) + '%', 16, 196);
   g.fillStyle = (m.dtPen || m.sgPen || m.timePen) ? '#f66' : m.pen ? '#f66' : m.tl ? '#fc0' : '#aaa';
   g.fillText('TL ' + m.tl +
     (m.timePen ? '  +' + m.timePen + 's' : '') +
@@ -687,7 +687,7 @@ function draw() {
   box(w - 188, 8, 180, rows.length * 18 + 20);
   g.font = 'bold 11px system-ui';
   g.fillStyle = '#aaa';
-  g.fillText(onGrid ? 'STARTING GRID' : 'ORDER', w - 174, 18);
+  g.fillText(onGrid ? tr('startingGrid') : tr('order'), w - 174, 18);
   g.font = '12px system-ui';
   rows.forEach((c, i) => {
     const y = 34 + i * 18, ld = o[0];
@@ -794,6 +794,6 @@ function draw() {
     const base = (w > 600 ? 88 : 100) + (msg ? 32 : 0) + (R.noteT > 0 && R.note ? 28 : 0);
     box(w / 2 - 48, base, 96, 20, '#0a2030cc');
     g.fillStyle = Math.floor(Date.now() / 250) % 2 ? '#7fd0ff' : '#3a7a9a';
-    g.fillText('📻 RADIO', w / 2, base + 14);
+    g.fillText(tr('radio'), w / 2, base + 14);
   }
 }

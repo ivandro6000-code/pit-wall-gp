@@ -8,6 +8,7 @@
 </head>
 <body>
 <canvas id="cv"></canvas>
+<button id="settingsBtn" type="button" aria-label="Settings">⚙ Settings</button>
 <div class="drs" id="drsInd">DRS</div>
 <div id="ts"></div>
 <div class="wx" id="wxInd">☀️ DRY</div>
@@ -16,10 +17,19 @@
   <div class="g"><button data-k="pit">PIT</button><button data-k="ers">ERS</button><button data-k="drs">DRS</button><button data-k="down">▼</button><button data-k="up">▲</button></div>
 </div>
 <div id="ov"><div class="card" id="cd"></div></div>
+<div id="settingsOv" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="card">
+    <h1 id="settingsTitle"></h1>
+    <label id="languageLabel" for="languageSelect"></label>
+    <select id="languageSelect"></select>
+    <button id="settingsClose" type="button"></button>
+  </div>
+</div>
 <script src="js/core.js"></script>
 <script src="js/data.js"></script>
 <script src="js/tyres.js"></script>
 <script src="js/utils.js"></script>
+<script src="js/i18n.js"></script>
 <script src="js/geodata.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/state.js"></script>
