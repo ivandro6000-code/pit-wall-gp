@@ -21,11 +21,12 @@ function setup(ci, laps, tm, slot, ty0, mode) {
   const weather = WX[wxIdx];
 
   // Team strength – full race pace, slight spread front to back
-  const teamStr = [1.0, 0.995, 0.99, 0.992, 0.975, 0.96, 0.95, 0.94, 0.93, 0.92];
+  const teamStr = [1.03, 1.025, 1.02, 1.022, 1.008, 1.0, 0.995, 0.99, 0.985, 0.98];   // AI baseline raised: was 1.00 … 0.92
   for (let k = 0; k < 20; k++) {
     const t = k >> 1;
     const me = k == tm * 2 + 1;
-    const sk = me ? 1 : (teamStr[t] || 0.95) * (0.99 + Math.random() * 0.02);
+    const tr = DRIVER_TRAITS[DRIVERS[k][0]] || [0, .7, .7];
+    const sk = me ? 1 : ((teamStr[t] || 0.98) + tr[0]) * (0.996 + Math.random() * 0.008);
     // AI always puts the right rubber on for the weather (never hards in the rain)
     let aiTyre;
     if (wxIdx === 2) aiTyre = 4;                         // heavy rain → full wet
@@ -38,6 +39,9 @@ function setup(ci, laps, tm, slot, ty0, mode) {
       col: TM[t][1],
       team: t,
       skill: sk, q: sk + (Math.random() - 0.5) * 0.004, me,
+      atk: me ? .8 : Math.max(.3, Math.min(1, tr[1] + (Math.random() - .5) * .08)),
+      def: me ? .8 : Math.max(.3, Math.min(1, tr[2] + (Math.random() - .5) * .08)),
+      atkSide: 0, atkT: 0, defSide: 0, defT: 0, drs: false,
       v: 0, w: 0, t: me ? ty0 : aiTyre, tyreT: TWIN[me ? ty0 : aiTyre][0] + 5,
       dmg: 0, best: 0, last: 0, ls: 0, lapN: 0,
       hold: 0, pit: 0, lp: -1, off: 0, lane: 0, tOff: 0, pl: 0
@@ -140,6 +144,7 @@ function setup(ci, laps, tm, slot, ty0, mode) {
     t: 0, lt: 0,
     goT: isRace ? 4.8 + Math.random() * .8 : 0.4, // FP/Q: no race lights
     formation: isRace,
+    adapt: 1, pm: null, // AI pace matching (ai.js)
     go: false,
     o: cars.slice(), pitReq: 0,
     sc: 0, scD: 0, scT: 0, flag: 0,

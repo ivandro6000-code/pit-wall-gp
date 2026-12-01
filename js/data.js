@@ -27,6 +27,23 @@ const DRIVERS = [
   ['HUL', 'Nico Hülkenberg'],  ['BOR', 'Gabriel Bortoleto']
 ];
 
+// Driver traits: [pace, attack, defence]
+//   pace    – raw speed offset added on top of the team strength (+0.01 ≈ 1 %)
+//   attack  – 0..1  how well they set up and finish an overtake (switch sides fast, late braking, commit)
+//   defence – 0..1  how well they cover the inside line and hold position under pressure
+const DRIVER_TRAITS = {
+  VER: [ .012, .95, .92], TSU: [ .002, .78, .62],
+  LEC: [ .008, .86, .74], HAM: [ .006, .84, .90],
+  RUS: [ .006, .80, .86], ANT: [ .002, .72, .58],
+  NOR: [ .009, .84, .72], PIA: [ .009, .80, .88],
+  ALO: [ .004, .86, .97], STR: [-.004, .58, .66],
+  GAS: [ .002, .82, .76], COL: [-.002, .66, .55],
+  ALB: [ .003, .72, .84], SAI: [ .004, .76, .82],
+  LAW: [ .000, .74, .56], HAD: [ .000, .70, .60],
+  OCO: [ .000, .70, .90], BEA: [ .001, .86, .66],
+  HUL: [ .002, .74, .86], BOR: [-.002, .64, .62]
+};
+
 // ── Circuit data ─────────────────────────────────────────────
 const C = [
   ['Australia – Albert Park',11,.22,1.25,.95],

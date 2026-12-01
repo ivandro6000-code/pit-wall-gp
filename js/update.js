@@ -430,7 +430,7 @@ function upd(dt) {
         if (c.towT <= 0 && !c.towed) {
           c.towed = true;
           // Tow: slide further off and hide past the barrier
-          c.off = (c.off >= 0 ? 1 : -1) * (W / 2 + 80 + Math.random() * 20);
+          c.off = (c.off >= 0 ? 1 : -1) * (W / 2 + WALL_OUT + 8 + Math.random() * 20);
           [c.x, c.y, c.a] = at(c.D, c.off);
           c.v = 0;
           tlNote('🚛 ' + c.code + ' being towed away');
@@ -488,6 +488,7 @@ function upd(dt) {
       }
       const dmgMul = 1 - 0.004 * (c.dmg || 0);
       let t = V[i] * c.skill * TYR[c.t].p * tfc(c.w, c.t) * tyreGrip(c.tyreT || 90, c.t) * R.weather.grip * dmgMul;
+      t *= R.adapt;   // pace matching (ai.js): AI runs at the player's level
       // Manage pace for tyre temp before applying speed
       if ((c.tyreT || 90) > TWIN[c.t][1] + 4) t *= 0.94;
       if ((c.tyreT || 90) < TWIN[c.t][0] - 8) t *= 0.9;
@@ -531,20 +532,9 @@ function upd(dt) {
         if (c.pit == 2 && j >= PN - 10) c.pit = 0;
       } else {
         c.tOff = noPass ? c.lane * 0.5 : c.lane;
-        const a = c.rk > 0 && R.o[c.rk - 1];
-        // Don't match pace of a car that's off the racing line (e.g. player in gravel)
-        const aOnTrack = a && Math.abs(a.off || 0) < W / 2 + 14;
-        if (a && aOnTrack && !noPass) {
-          const gp = a.D - c.D;
-          if (gp > 0 && gp < 100) {
-            if (gp < 40 && Math.abs(a.off - c.off) < 35) {
-              c.tOff = a.off >= 0 ? -28 : 28;
-              t = Math.min(t, a.v * 0.96);
-            } else if (gp < 70) {
-              t = Math.min(t, a.v * 0.99 + 8);
-            }
-          }
-        }
+        // Racecraft: attack / defend / slipstream / DRS (js/ai.js) – replaces the old
+        // 'trail the car ahead at 96 % speed' rule that stopped AI cars from ever overtaking.
+        if (!noPass) t = aiRacecraft(c, t, i, dt);
         // Avoid the player only while sharing the racing line.
         // If the player is off-track / gravel, AI keep racing — do not park behind them.
         const me = R.me;
@@ -611,6 +601,8 @@ function upd(dt) {
     }
 
     drive(dt);
+    trackPlayerPace(dt);
+    R.adapt = aiPaceAdapt();
   }
 
   R.o = R.cars.slice().sort((a, b) => {

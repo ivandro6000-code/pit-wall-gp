@@ -43,7 +43,7 @@ function pitAt(t) {
 
 function surfAt(m) {   // 0 grass, 1 gravel, 2 tarmac run-off
   const i = m.pi, sd = m.off >= 0 ? 1 : -1;
-  return RUN_T && RUN_T[i] && RUN_S[i] === sd && Math.abs(m.off) < W / 2 + 46 ? RUN_T[i] : 0;
+  return RUN_T && RUN_T[i] && RUN_S[i] === sd && Math.abs(m.off) < W / 2 + RUN_OUT ? RUN_T[i] : 0;
 }
 function near(m) {
   // Continuity-biased nearest sample: pure Euclidean nearest can jump across a

@@ -13,7 +13,7 @@ function buildCrowd() {
   CROWD = []; CACHED = [];
   let sd0 = (Math.round(L) * 7919 + N * 31) >>> 0;
   const rnd = () => { sd0 = (sd0 + 0x6D2B79F5) >>> 0; let t = sd0; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-  const B = W / 2 + 52, FR = B + 5, S0 = B + 11, NT = TM.length, SD = [1, -1];
+  const B = W / 2 + Math.max(52, WALL_OUT), FR = B + 5, S0 = B + 11, NT = TM.length, SD = [1, -1];
   const wrap = i => ((i % N) + N) % N, SUB = 4;
 
   // point at fractional sample index fi, offset o on side s → [x, y, tangentX, tangentY]

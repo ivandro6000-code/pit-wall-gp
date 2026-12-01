@@ -9,7 +9,7 @@ function buildScenery(ci) {
   const PALM_IDS = { 3:1, 4:1, 5:1, 16:1, 17:1, 21:1, 22:1, 23:1 };
   const palmsHere = !!(PALM_IDS[ci | 0]);
 
-  const B = W / 2 + (IS_STREET ? 35 : 55);
+  const B = W / 2 + (IS_STREET ? 35 : WALL_OUT + 3);
   const clear = (i, s, o, minGap) => {
     const gap = minGap != null ? minGap : (o - 10);
     const px = X[i] - ty[i] * o * s, py = Y[i] + tx[i] * o * s;

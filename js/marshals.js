@@ -5,7 +5,7 @@ function buildMarshals() {
   if (!N || !X) return;
   // Place posts every ~8–12% of the lap, offset outside the barrier on both sides where clear
   const spacing = Math.max(18, Math.floor(N / 14));
-  const B = W / 2 + 52; // outside barrier – room for big white booths
+  const B = W / 2 + Math.max(52, WALL_OUT); // outside barrier – room for big white booths
   let seed = (Math.round(L) * 4243 + N * 17) >>> 0;
   const rnd = () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const clear = (i, s, o) => {

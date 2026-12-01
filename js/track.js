@@ -40,7 +40,7 @@ function build(ci) {
   {
     let f0 = 23000 * sc / cum[m];
     // Target gap in pre-scale units: enough for ~track width + barriers after scale
-    const minGapWorld = 200; // desired clearance in game units after scale
+    const minGapWorld = 240; // increase clearance where nearby track sections crowd each other
     const minGap = minGapWorld / f0;
     const arcSkip = 1200 / f0; // ignore points that are neighbours along the lap
     const hasGPS = !!G[ci]; // real circuits: milder push so layout stays recognisable
@@ -119,7 +119,7 @@ function build(ci) {
   CURB_A = cc[0]; CURB_B = cc[1];
   // Barrier layout for this circuit: tight city walls or a wall behind a run-off area
   if (IS_STREET) { WALL_IN = 26; WALL_OUT = 35; TYRE_ROWS = [21]; RUN_IN = 4; RUN_OUT = 26; KERB_W = 7; }
-  else           { WALL_IN = 46; WALL_OUT = 52; TYRE_ROWS = [41, 32]; RUN_IN = 4; RUN_OUT = 46; KERB_W = 12; }
+  else           { WALL_IN = 92; WALL_OUT = 98; TYRE_ROWS = [87, 78]; RUN_IN = 4; RUN_OUT = 92; KERB_W = 12; } // wide run-off (was wall at 46)
 
   // Uniform 300% scale of the whole layout; track width W stays fixed.
   // Parallel sections / crossovers end up 3× farther apart so walls no longer overlap,
@@ -177,19 +177,27 @@ function build(ci) {
 
   WALL_SEGMENTS = []; // barriers are a distance band around the centre-line (see collision code)
 
-  // Run-off on the OUTSIDE of corners (1 = gravel/sand trap, 2 = tarmac run-off)
+  // Paved run-off on the OUTSIDE of corners (2 = tarmac)
   // Street circuits normally skip this, but desert street tracks (Jeddah) get sand traps
   RUN_T = new Uint8Array(N); RUN_S = new Int8Array(N); RPG = new Path2D(); RPT = new Path2D();
   if (W >= 78 || IS_SAND) {
     for (let i = 0; i < N; i++) {
       const a = (i + N - 4) % N, b = (i + 4) % N, cr = tx[a] * ty[b] - ty[a] * tx[b];
-      // Slightly more sensitive on sand tracks so corners get visible traps
-      const thr = IS_SAND ? 0.16 : 0.22;
+      // Mark corners for paved run-off
+      const thr = IS_SAND ? 0.12 : 0.15;
       if (Math.abs(cr) > thr) {
         RUN_S[i] = cr > 0 ? -1 : 1;
-        // Desert: prefer sand traps (type 1) even on faster corners
-        if (IS_SAND) RUN_T[i] = V[i] < 320 ? 1 : 2;
-        else RUN_T[i] = V[i] < 260 ? 1 : 2;
+        RUN_T[i] = 2;
+      }
+    }
+    // Extend each run-off zone a few samples either side of the corner (only into empty samples)
+    { const T0 = RUN_T.slice(), S0 = RUN_S.slice();
+      for (let i = 0; i < N; i++) {
+        if (!T0[i]) continue;
+        for (let k = -7; k <= 7; k++) {
+          const j = (i + k + N) % N;
+          if (!T0[j] && !RUN_T[j]) { RUN_T[j] = T0[i]; RUN_S[j] = S0[i]; }
+        }
       }
     }
     let prev = -1;
@@ -409,4 +417,5 @@ function build(ci) {
   buildCrowd();
   buildMarshals();
   buildScenery(ci);
+  buildStadium(ci);   // Mexico: track runs through a baseball stadium
 }

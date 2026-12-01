@@ -130,15 +130,15 @@ function draw() {
   g.setTransform(z * dpr, 0, 0, z * dpr, (w / 2 - R.cx * z + shx) * dpr, (h / 2 - R.cy * z + shy) * dpr);
 
   g.lineJoin = 'round';
+  drawStadiumGround(w, h, z);   // Mexico stadium floor + stands (under the track)
   if (IS_STREET) {
     // Tight urban barriers – walls close to the road, grey asphalt apron
     g.lineWidth = W + 70; g.strokeStyle = IS_NIGHT ? '#3a3e48' : (IS_SAND ? '#7a7060' : '#6a6e78'); g.stroke(tp);
     g.lineWidth = W + 52; g.strokeStyle = IS_NIGHT ? '#2a2e36' : (IS_SAND ? '#5a5448' : '#4a4e56'); g.stroke(tp);
-    // Sand traps outside corners on desert street tracks (Jeddah)
-    if (IS_SAND) {
+    // Paved run-off outside corners
+    if (RPT) {
       g.lineWidth = RUN_OUT - RUN_IN; g.lineJoin = 'round';
-      g.strokeStyle = IS_NIGHT ? '#6b5a3a' : '#d4b87a'; g.stroke(RPG);
-      g.strokeStyle = IS_NIGHT ? '#4a4e56' : '#686873'; g.stroke(RPT);
+      g.strokeStyle = IS_NIGHT ? '#50545e' : '#575b65'; g.stroke(RPT);
     }
     g.lineJoin = 'round';
     g.lineWidth = W + 10; g.strokeStyle = IS_NIGHT ? '#9aa0aa' : '#c8ccd4'; g.stroke(tp);
@@ -149,12 +149,8 @@ function draw() {
     // Permanent circuit: floodlit apron, run-off band, wall, then kerbs + asphalt
     g.lineWidth = W + 2 * (WALL_OUT + 4); g.strokeStyle = IS_NIGHT ? (IS_SAND ? '#2a2418' : '#14301a') : (IS_SAND ? '#c2a56a' : '#2b6431'); g.stroke(tp);
     g.lineWidth = RUN_OUT - RUN_IN; g.lineJoin = 'round';
-    // Type 1 runoff: sand on desert tracks, gravel elsewhere
-    g.strokeStyle = IS_SAND
-      ? (IS_NIGHT ? '#6b5a3a' : '#d4b87a')
-      : (IS_NIGHT ? '#8a7a4a' : '#cdb87e');
-    g.stroke(RPG);
-    g.strokeStyle = IS_NIGHT ? '#4a4e56' : '#686873'; g.stroke(RPT);
+    // Paved run-off uses a lighter asphalt shade than the track surface.
+    g.strokeStyle = IS_NIGHT ? '#50545e' : '#575b65'; g.stroke(RPT);
     drawWalls();
     drawKerbs(KERB_W);
     g.lineJoin = 'round';
@@ -338,6 +334,7 @@ function draw() {
 
   drawScenery(w, h, z);
   drawCrowd(w, h, z);
+  drawStadiumTop(w, h, z);
   drawMarshals(w, h, z);
 
   g.font = 'bold 11px system-ui';
