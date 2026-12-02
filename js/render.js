@@ -89,6 +89,69 @@ function drawWalls() {
   g.setLineDash([]);
 }
 
+/**
+ * Racing line (settings: off / corners / full).
+ * Colours from the ideal speed profile V:
+ *   red    = brake (speed drops ahead)
+ *   yellow = slow / mid-corner
+ *   green  = full / accelerating out
+ * "corners" hides the line on full-speed straights; "full" draws the whole lap.
+ */
+function drawRacingLine() {
+  if (!N || !V || !X || !tx || RACING_LINE_MODE === 'off') return;
+  const full = RACING_LINE_MODE === 'full';
+  const look = Math.max(6, Math.round(90 / step)); // ~90 units look-ahead
+  const straightCut = VT * 0.90;                    // corners mode: hide above this ideal speed
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  g.setLineDash([]);
+  g.globalAlpha = 0.78;
+  g.lineWidth = Math.max(4.5, W * 0.055);
+
+  let prevCol = null, drawing = false;
+  for (let i = 0; i < N; i++) {
+    const vi = V[i];
+    // Corners mode: skip full-speed straights
+    if (!full && vi >= straightCut) {
+      if (drawing) { g.stroke(); drawing = false; prevCol = null; }
+      continue;
+    }
+    // Look ahead for required slow-down
+    let vmin = vi;
+    for (let k = 1; k <= look; k++) {
+      const vk = V[(i + k) % N];
+      if (vk < vmin) vmin = vk;
+    }
+    const drop = vi - vmin;
+    // Classify: brake hard / carry slow / open up
+    let col;
+    if (drop > 28 || (vi < VT * 0.55 && drop > 8)) col = '#e10600';      // red – brake
+    else if (vi < VT * 0.78 || drop > 10) col = '#f5c518';              // yellow – slow
+    else col = '#22c55e';                                               // green – full / exit
+
+    // Bias slightly toward the inside of the corner (racing line)
+    const a = (i + N - 4) % N, b = (i + 4) % N;
+    const cr = tx[a] * ty[b] - ty[a] * tx[b];
+    const inside = cr > 0.02 ? -1 : (cr < -0.02 ? 1 : 0);
+    const off = inside * Math.min(18, W * 0.14);
+    const px = X[i] - ty[i] * off;
+    const py = Y[i] + tx[i] * off;
+
+    if (!drawing || col !== prevCol) {
+      if (drawing) g.stroke();
+      g.beginPath();
+      g.strokeStyle = col;
+      g.moveTo(px, py);
+      drawing = true;
+      prevCol = col;
+    } else {
+      g.lineTo(px, py);
+    }
+  }
+  if (drawing) g.stroke();
+  g.globalAlpha = 1;
+}
+
 // ── Main draw ─────────────────────────────────────────────────
 function draw() {
   const w = innerWidth, h = innerHeight;
@@ -156,6 +219,9 @@ function draw() {
     g.lineJoin = 'round';
     g.lineWidth = W; g.strokeStyle = IS_NIGHT ? '#2a2c34' : '#3c3c44'; g.stroke(tp);
   }
+
+  // Optional racing line (settings): corners only – red brake, yellow slow, green full
+  if (SHOW_RACING_LINE) drawRacingLine();
 
   // Tyre barriers – stacked tyres with sidewall colour rings
   for (const t of TYRE_PTS) {

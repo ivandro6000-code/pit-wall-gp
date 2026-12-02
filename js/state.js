@@ -2,6 +2,14 @@
 
 // ── Global state ──────────────────────────────────────────────
 let N, L, step, X, Y, tx, ty, V, VRAW, CAMLO, tp, pp, PPx, PPy, bb, R = null, cfg, keys = {};
+// Settings: racing line mode – 'off' | 'corners' | 'full' (green/yellow/red speed advice)
+let RACING_LINE_MODE = (() => {
+  const v = localStorage.getItem('pitwall-racing-line');
+  if (v === '1' || v === 'corners') return 'corners'; // migrate old checkbox
+  if (v === 'full') return 'full';
+  return 'off';
+})();
+let SHOW_RACING_LINE = RACING_LINE_MODE !== 'off';
 // Weekend: practice → quali → race (grid from quali if available)
 const weekend = { ci: 0, tm: 0, laps: 5, grid: null, qualiBest: null };
 let DRS_ZONES = [];

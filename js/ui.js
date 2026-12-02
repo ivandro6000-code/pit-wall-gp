@@ -155,6 +155,13 @@ function renderSettings() {
   $('#settingsTitle').textContent = tr('settings');
   $('#languageLabel').textContent = tr('language');
   $('#settingsClose').textContent = tr('close');
+  $('#racingLineLabel').textContent = tr('racingLine');
+  $('#racingLineHelp').textContent = tr('racingLineHelp');
+  $('#racingLineSelect').innerHTML =
+    `<option value="off">${tr('racingLineOff')}</option>` +
+    `<option value="corners">${tr('racingLineCorners')}</option>` +
+    `<option value="full">${tr('racingLineFull')}</option>`;
+  $('#racingLineSelect').value = RACING_LINE_MODE;
   $('#languageSelect').innerHTML = LANGUAGES
     .map(language => `<option value="${language.code}">${language.name}</option>`)
     .join('');
@@ -172,4 +179,10 @@ $('#languageSelect').onchange = event => {
   setLanguage(event.target.value);
   renderSettings();
   renderLocalizedUi();
+};
+$('#racingLineSelect').onchange = event => {
+  const mode = event.target.value === 'corners' || event.target.value === 'full' ? event.target.value : 'off';
+  RACING_LINE_MODE = mode;
+  SHOW_RACING_LINE = mode !== 'off';
+  localStorage.setItem('pitwall-racing-line', mode);
 };

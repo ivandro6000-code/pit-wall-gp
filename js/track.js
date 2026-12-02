@@ -166,13 +166,14 @@ function build(ci) {
   }
   VRAW = V.slice(); // pure corner speed from curvature (camera uses it to spot upcoming corners)
   CAMLO = VRAW.slice().sort((a, b) => a - b)[Math.floor(N * .05)]; // this circuit's slow-corner speed (5th percentile)
+  // Speed envelope uses ~2 s full-brake stops (matches BRAKE.low/aero). 2*a ≈ 500 → a ≈ 250 u/s².
   for (let i = 2 * N - 1; i >= 0; i--) {
     const a = i % N, b = (a + 1) % N;
-    V[a] = Math.min(V[a], Math.sqrt(V[b] * V[b] + 1240 * step));
+    V[a] = Math.min(V[a], Math.sqrt(V[b] * V[b] + 500 * step));
   }
   for (let i = 0; i < 2 * N; i++) {
     const a = i % N, b = (a + 1) % N;
-    V[b] = Math.min(V[b], Math.sqrt(V[a] * V[a] + 600 * step));
+    V[b] = Math.min(V[b], Math.sqrt(V[a] * V[a] + 380 * step));
   }
 
   WALL_SEGMENTS = []; // barriers are a distance band around the centre-line (see collision code)

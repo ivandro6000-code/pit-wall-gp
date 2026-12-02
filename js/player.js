@@ -169,23 +169,24 @@ function drive(dt) {
 
   // Cold tyres understeer; hot / worn / low-grip oversteer more
   const [loT, hiT] = TWIN[m.t];
-  const coldU = m.tyreT < loT ? Math.min(1, (loT - m.tyreT) / 35) : 0;
+  const coldU = m.tyreT < loT ? Math.min(1, (loT - m.tyreT) / 40) : 0;
   const hotU = m.tyreT > hiT ? Math.min(1, (m.tyreT - hiT) / 25) : 0;
   const zfx = zoneFX(m);
   const dirty = dirtyAir(m); // < 1 when following closely
   const st = ok && !(m.spinT > 0) ? (k.right ? 1 : 0) - (k.left ? 1 : 0) : 0;
   // Steering: slower when cold, front-wing damaged, or in dirty air
-  const steerRate = (2.35 - 0.7 * coldU + 0.35 * hotU) * zfx.steerMul * dirty / (1 + Math.abs(fw) / 280);
+  // Milder speed falloff so the car still rotates at race pace
+  const steerRate = (2.55 - 0.55 * coldU + 0.3 * hotU) * zfx.steerMul * dirty / (1 + Math.abs(fw) / 340);
   // Realistic cornering: the nose can only turn as fast as tyre grip allows (yaw ≈ lateral g / speed).
-  // Too fast into a corner and the car understeers wide – brake before turning in.
-  const gripAcc = latBase(fw) * T.g * gripMul * (1 - 0.25 * coldU - 0.15 * hotU) *
-    (0.55 * zfx.frontGrip * dirty + 0.45 * zfx.rearGrip) * (on || sf === 2 ? 1 : 0.45) * (1 - 0.2 * m.brk);
-  const yawMax = gripAcc / Math.max(40, Math.abs(fw));
-  let yaw = st * steerRate * Math.min(1, Math.abs(fw) / 55) * (.78 + .22 * f) * gripMul * zfx.frontGrip * dirty;
+  // Softened so trail-braking and mid-corner steering still work; hard understeer only when truly too fast.
+  const gripAcc = latBase(fw) * T.g * gripMul * (1 - 0.18 * coldU - 0.12 * hotU) *
+    (0.55 * zfx.frontGrip * dirty + 0.45 * zfx.rearGrip) * (on || sf === 2 ? 1 : 0.45) * (1 - 0.1 * m.brk);
+  const yawMax = gripAcc / Math.max(32, Math.abs(fw) * 0.92);
+  let yaw = st * steerRate * Math.min(1, Math.abs(fw) / 50) * (.8 + .2 * f) * gripMul * zfx.frontGrip * dirty;
   if (Math.abs(yaw) > yawMax) {
     yaw = Math.sign(yaw) * yawMax;
     m.under = (m.under || 0) + dt;
-    if (m.under > 0.6 && !(m.underNoteT > R.t)) { tlNote('⚠️ UNDERSTEER – brake earlier'); m.underNoteT = R.t + 6; }
+    if (m.under > 0.75 && !(m.underNoteT > R.t)) { tlNote('⚠️ UNDERSTEER – brake earlier'); m.underNoteT = R.t + 6; }
   } else m.under = 0;
   m.a += yaw * dt +
          m.dmg * .0012 * dt * Math.min(1, Math.abs(fw) / 100) +
@@ -219,20 +220,21 @@ function drive(dt) {
 
   let ersBoost = 1;
   if (k.ers && m.ers > 0 && ok) {
-    ersBoost = 1.12;
+    ersBoost = 1.14;
     m.ers = Math.max(0, m.ers - 18 * dt);
   }
 
-  let drsBoost = m.drs ? 1.08 : 1;
-
   // Drive force limited by rear grip (cold / wet / worn / rear damage = wheelspin feel)
   const driveGrip = Math.max(0.45, gripMul * T.g * (1 - 0.25 * coldU) * zfx.rearGrip);
-  const power = 310 * T.p * (.72 + .28 * f) * (1 - .004 * m.dmg) * ersBoost * driveGrip * zfx.driveMul * surfK * (m.punc ? 0.55 : 1);
+  // Base power (no ERS) is used for drag so deploying ERS actually raises top speed
+  const basePower = 310 * T.p * (.72 + .28 * f) * (1 - .004 * m.dmg) * driveGrip * zfx.driveMul * surfK * (m.punc ? 0.55 : 1);
+  const power = basePower * ersBoost;
   if (ok) fw += power * m.thr * (1 - m.brk) * dt;
   // Aero drag ~ v². Tuned so full-throttle + DRS asymptotes near this track's real F1 top speed.
   // Without DRS you sit a bit lower; dirty air / wing damage add drag. No hard speed ceiling.
+  // dragK uses basePower so ERS is a real push at high speed instead of cancelling itself.
   const vRef = Math.max(80, VT * zfx.topMul * (0.94 + 0.06 * dirty) * (0.97 + 0.03 * tg));
-  const dragK = (power * 0.92) / (vRef * vRef) * zfx.dragMul * (m.drs ? 0.78 : 1.0);
+  const dragK = (basePower * 0.92) / (vRef * vRef) * zfx.dragMul * (m.drs ? 0.78 : 1.0);
   fw -= fw * Math.abs(fw) * dragK * dt;
   if (m.brk > 0 && fw > 0) {
     // Braking force = tyre grip + aero downforce. Downforce grows with v², so a car at
@@ -267,24 +269,23 @@ function drive(dt) {
     if (fw > 200) fw = Math.max(200, fw - 700 * dt);
   }
   // Lateral grip ceiling – front/rear aero damage, tyre state, dirty air (mainly front)
-  const latGrip = (on || sf === 2 ? 6.2 : 3.2) * (.55 + .45 * f) * T.g * gripMul *
-    (1 - 0.2 * coldU - 0.12 * hotU) * (0.55 * zfx.frontGrip * dirty + 0.45 * zfx.rearGrip);
-  // Realistic cornering: tyres can only supply so much sideways force. Steer into a corner too fast
-  // and the car keeps sliding outwards instead of following the nose – you have to brake first.
+  const latGrip = (on || sf === 2 ? 6.6 : 3.4) * (.55 + .45 * f) * T.g * gripMul *
+    (1 - 0.18 * coldU - 0.1 * hotU) * (0.55 * zfx.frontGrip * dirty + 0.45 * zfx.rearGrip);
+  // Cornering grip: trail-braking is allowed; only heavy combined load starts to scrub.
   {
     const aero = Math.abs(fw);
-    let aMax = latBase(aero) * T.g * gripMul * (1 - 0.25 * coldU - 0.15 * hotU) *
+    let aMax = latBase(aero) * T.g * gripMul * (1 - 0.18 * coldU - 0.12 * hotU) *
       (0.55 * zfx.frontGrip * dirty + 0.45 * zfx.rearGrip) * (on || sf === 2 ? 1 : 0.45);
-    if (aero > 80) aMax *= 1 - 0.25 * m.brk;           // braking uses up grip
-    if (ok && k.up && aero < 160) aMax *= 0.85;       // power-on at low speed: rear steps out
+    if (aero > 80) aMax *= 1 - 0.12 * m.brk;           // mild friction-circle loss while braking
+    if (ok && k.up && aero < 160) aMax *= 0.88;       // power-on at low speed: rear steps out
     const want = Math.abs(lat) * (1 - Math.exp(-dt * latGrip));
     const cut = Math.min(want, aMax * dt);
     lat -= Math.sign(lat) * cut;
     m.slide = Math.abs(lat);
-    if (want > aMax * dt && Math.abs(lat) > 25) fw -= fw * 0.6 * dt;   // scrubbing speed while sliding
+    if (want > aMax * dt && Math.abs(lat) > 28) fw -= fw * 0.5 * dt;   // scrubbing speed while sliding
   }
   // Soft clamp so big inputs still produce a slide instead of teleport grip
-  const maxLat = 140 * T.g * gripMul * (1 - 0.3 * coldU);
+  const maxLat = 155 * T.g * gripMul * (1 - 0.25 * coldU);
   if (Math.abs(lat) > maxLat) lat *= maxLat / Math.abs(lat);
 
   const w0 = m.w;

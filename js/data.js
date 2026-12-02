@@ -178,13 +178,14 @@ let VT = 450; // set per track in build() from TRACK_TOP_KMH
 // Braking model (game units). Force = low + aero * (v/VT)^2, scaled by grip, then ramped by pedal pressure.
 // Calibrated so top-speed braking is comparable to the AI's profile, while low-speed braking is gentle.
 const BRAKE = {
-  low: 130,     // u/s² from mechanical grip alone (60 km/h → 0 takes roughly 0.6 s)
-  aero: 680,    // extra u/s² at top speed from downforce
+  // Tuned so full brake from top speed takes ~2.0 s (was ~1.0 s with the old 130/680 pair).
+  low: 70,      // u/s² from mechanical grip alone
+  aero: 320,    // extra u/s² at top speed from downforce
   ramp: .22,    // s for the pedal to reach full pressure
   release: .1,  // s to come fully off the pedal
   tipIn: .22,   // s for throttle to build to 100%
   lift: .12,    // s for throttle to drop to 0
-  turn: .3      // share of braking force lost at full steering lock
+  turn: .15     // share of braking force lost at full steering lock
 };
 
 // Dynamic camera: zooms out (wider view) as a corner approaches, stays wide through it, then eases back in.
