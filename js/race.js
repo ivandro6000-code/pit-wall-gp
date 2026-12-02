@@ -25,7 +25,7 @@ function setup(ci, laps, tm, slot, ty0, mode) {
   for (let k = 0; k < 20; k++) {
     const t = k >> 1;
     const me = k == tm * 2 + 1;
-    const tr = DRIVER_TRAITS[DRIVERS[k][0]] || [0, .7, .7];
+    const tr = DRIVER_TRAITS[DRIVERS[k][0]] || [0, .7, .7, 0, .8];
     const sk = me ? 1 : ((teamStr[t] || 0.98) + tr[0]) * (0.996 + Math.random() * 0.008);
     // AI always puts the right rubber on for the weather (never hards in the rain)
     let aiTyre;
@@ -41,7 +41,11 @@ function setup(ci, laps, tm, slot, ty0, mode) {
       skill: sk, q: sk + (Math.random() - 0.5) * 0.004, me,
       atk: me ? .8 : Math.max(.3, Math.min(1, tr[1] + (Math.random() - .5) * .08)),
       def: me ? .8 : Math.max(.3, Math.min(1, tr[2] + (Math.random() - .5) * .08)),
-      atkSide: 0, atkT: 0, defSide: 0, defT: 0, drs: false,
+      brk: me ? 0 : Math.max(-1, Math.min(1, (tr[3] || 0) + (Math.random() - .5) * .12)),
+      cons: me ? 1 : Math.max(.3, Math.min(1, (tr[4] == null ? .8 : tr[4]) + (Math.random() - .5) * .06)),
+      lapF: 1,
+      atkSide: 0, atkT: 0, defSide: 0, defT: 0, defOff: null, defMoves: 0, defTgt: null, drs: false,
+      garageSlot: k % 2,
       v: 0, w: 0, t: me ? ty0 : aiTyre, tyreT: TWIN[me ? ty0 : aiTyre][0] + 5,
       dmg: 0, best: 0, last: 0, ls: 0, lapN: 0,
       hold: 0, pit: 0, lp: -1, off: 0, lane: 0, tOff: 0, pl: 0
@@ -85,8 +89,8 @@ function setup(ci, laps, tm, slot, ty0, mode) {
       GRID_SLOTS.push({ D: gridD, off: c.off, pos: k + 1, code: c.code, col: c.col, me: !!c.me });
     } else {
       c.gridPos = 0;
-      // FP / Quali: everyone starts in the pit lane / garage
-      const tPit = Math.min(0.92, 0.28 + (k % 12) * 0.04);
+      // FP / Quali: each driver starts in their own nearby garage bay.
+      const tPit = teamGarageFrac(c.team != null ? c.team : 0, c.garageSlot);
       c.garage = true;
       c.inPit = true;
       c.pitT = tPit;
@@ -94,8 +98,8 @@ function setup(ci, laps, tm, slot, ty0, mode) {
       c.v = 0;
       c.off = 0;
       c.lane = 0;
-      // Stagger when AI leave the pits (player leaves when they want)
-      c.releaseAt = c.me ? 0 : 4 + Math.random() * (mode === 'quali' ? 55 : 90);
+      // Stagger AI releases; the player's car auto-releases after a short pause.
+      c.releaseAt = c.me ? 3 : 4 + Math.random() * (mode === 'quali' ? 55 : 90);
       const p = pitAt(tPit);
       c.x = p[0]; c.y = p[1]; c.a = p[2];
     }
@@ -109,6 +113,7 @@ function setup(ci, laps, tm, slot, ty0, mode) {
     ers: 100, drs: false, drsAvail: false,
     inPit: !isRace, pitT: isRace ? 0 : boxFrac(),
     pitStopped: false, pitDone: !isRace, garage: !isRace,
+    autoGarageRelease: !isRace, releaseAt: 3,
     tl: 0, pen: 0, tlOut: false, lapBad: false,
     punc: 0, pside: 1, pTyre: 0, spinT: 0, spinDir: 1,
     tw: [0, 0, 0, 0], dz: [0, 0, 0, 0], tyreT: isRace ? TWIN[ty0][0] + 5 : 72,
@@ -123,7 +128,7 @@ function setup(ci, laps, tm, slot, ty0, mode) {
   me.engTip = '';
   me.showLaps = false;
   if (!isRace) {
-    me.pitT = teamBoxFrac(tm);
+    me.pitT = teamGarageFrac(tm, me.garageSlot);
     const p = pitAt(me.pitT);
     me.x = p[0]; me.y = p[1]; me.a = p[2];
     me.D = 0; me.v = 0; me.vx = 0; me.vy = 0;
@@ -533,10 +538,27 @@ function punct(c) {
   else c.pl = Math.floor(c.D / L) + 1;   // AI dives into the pits at the next chance
 }
 
+// Nearest car on TRACK in front (dir=1) or behind (dir=-1) that is actually racing. Used outside races,
+// where R.o is ordered by best lap and not by position. Returns a proxy whose D is unwrapped relative to c.
+function nearestOnTrack(c, dir, skipFin) {
+  let best = null, bg = 1e9;
+  for (const o of R.cars) {
+    if (o === c || o.pit || o.hold > 0 || o.inPit || o.dnf || o.garage || o.hidden || (skipFin && o.fin)) continue;
+    const g = ((((o.D - c.D) * dir) % L) + L) % L;
+    if (g < 0.5 || g > L * 0.5 || g >= bg) continue;
+    bg = g; best = o;
+  }
+  if (!best) return null;
+  const p = Object.create(best);
+  p.D = c.D + dir * bg;
+  return p;
+}
+
 // Nearest car ahead that is actually racing (skips pitting/stopped cars); the SC counts once it is in front
 function ahead(c) {
   let a = null;
-  for (let k = c.rk - 1; k >= 0; k--) {
+  if (R.mode !== 'race') a = nearestOnTrack(c, 1, false);
+  else for (let k = c.rk - 1; k >= 0; k--) {
     const o = R.o[k];
     if (!o.pit && !(o.hold > 0) && !o.inPit && !o.dnf && !o.garage) { a = o; break; }
   }

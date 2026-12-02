@@ -27,21 +27,23 @@ const DRIVERS = [
   ['HUL', 'Nico Hülkenberg'],  ['BOR', 'Gabriel Bortoleto']
 ];
 
-// Driver traits: [pace, attack, defence]
-//   pace    – raw speed offset added on top of the team strength (+0.01 ≈ 1 %)
-//   attack  – 0..1  how well they set up and finish an overtake (switch sides fast, late braking, commit)
-//   defence – 0..1  how well they cover the inside line and hold position under pressure
+// Driver personalities: [pace, attack, defence, braking, consistency]
+//   pace    – raw speed offset on top of team strength (+0.01 ≈ 1 %)  – some drivers are clearly fast, some clearly slow
+//   attack  – 0..1  how well they set up and finish an overtake (switch sides fast, commit, follow close)
+//   defence – 0..1  how well they cover the line and hold position under pressure
+//   braking – -1..+1  -1 = scared, brakes very early / +1 = aggressive, brakes very late and carries more speed
+//   consist – 0..1  lap-to-lap consistency; low = pace swings and (with late braking) more lock-ups / spins
 const DRIVER_TRAITS = {
-  VER: [ .012, .95, .92], TSU: [ .002, .78, .62],
-  LEC: [ .008, .86, .74], HAM: [ .006, .84, .90],
-  RUS: [ .006, .80, .86], ANT: [ .002, .72, .58],
-  NOR: [ .009, .84, .72], PIA: [ .009, .80, .88],
-  ALO: [ .004, .86, .97], STR: [-.004, .58, .66],
-  GAS: [ .002, .82, .76], COL: [-.002, .66, .55],
-  ALB: [ .003, .72, .84], SAI: [ .004, .76, .82],
-  LAW: [ .000, .74, .56], HAD: [ .000, .70, .60],
-  OCO: [ .000, .70, .90], BEA: [ .001, .86, .66],
-  HUL: [ .002, .74, .86], BOR: [-.002, .64, .62]
+  VER: [ .024, .95, .92,  .80, .90], TSU: [ .004, .82, .62,  .75, .55],
+  LEC: [ .016, .88, .74,  .70, .65], HAM: [ .014, .84, .90,  .30, .95],
+  RUS: [ .012, .80, .86,  .10, .92], ANT: [ .006, .74, .58,  .50, .50],
+  NOR: [ .016, .84, .72,  .40, .80], PIA: [ .018, .80, .88,  .20, .92],
+  ALO: [ .008, .86, .97,  .00, .95], STR: [-.016, .58, .66, -.60, .60],
+  GAS: [ .004, .82, .76,  .45, .80], COL: [-.008, .68, .55, -.30, .55],
+  ALB: [ .006, .72, .84, -.10, .88], SAI: [ .008, .76, .82,  .10, .90],
+  LAW: [-.004, .78, .56,  .65, .50], HAD: [-.006, .70, .60, -.20, .60],
+  OCO: [-.004, .70, .90,  .35, .80], BEA: [ .002, .86, .66,  .70, .60],
+  HUL: [ .004, .74, .86, -.10, .90], BOR: [-.012, .64, .62, -.70, .60]
 };
 
 // ── Circuit data ─────────────────────────────────────────────
@@ -135,7 +137,7 @@ const WX = [
 ];
 
 let W = 100; // track width – narrowed on cramped circuits
-const ST = 20, PN = 60; // PN = pit lane half-length in track samples
+const ST = 20, PN = 95; // PN = pit lane half-length in track samples (longer so all boxes sit in the limit zone)
 // Real F1 peak speed-trap figures (km/h, recent seasons) → game units via / 0.78 (HUD scale)
 // Indexed like C[] circuit list
 const TRACK_TOP_KMH = [

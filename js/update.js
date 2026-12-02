@@ -419,6 +419,7 @@ function upd(dt) {
       if (c.me) continue;
 
       if (c.dnf) {
+        c.drs = false;
         // Slow to a stop, drift toward incident side, then tow away
         c.v = Math.max(0, c.v - 280 * dt);
         if (c.side != null) {
@@ -443,18 +444,32 @@ function upd(dt) {
         continue;
       }
 
-      // FP / Quali: wait in garage, then leave pits when ready
+      // FP / Quali: wait in the garage, then roll down pit lane when released.
       if (c.garage) {
         c.v = 0;
         const p = pitAt(c.pitT || 0.45);
         c.x = p[0]; c.y = p[1]; c.a = p[2];
         if (R.t >= (c.releaseAt || 0)) {
           c.garage = false;
+          c.inPit = true;
+        }
+        continue;
+      }
+
+      if (c.inPit && R.mode !== 'race') {
+        const speed = (c.pitT < 0.14 || c.pitT > 0.88) ? 150 : 80;
+        c.pitT += dt * speed / PLEN;
+        c.v = speed;
+        if (c.pitT >= 1) {
           c.inPit = false;
+          c.pitT = 0;
           c.D = PN * step + 20 + Math.random() * 80;
           c.off = PS * (W / 2 + 10);
           c.v = 70;
           [c.x, c.y, c.a] = at(c.D, c.off);
+        } else {
+          const p = pitAt(c.pitT);
+          c.x = p[0]; c.y = p[1]; c.a = p[2];
         }
         continue;
       }
@@ -462,6 +477,7 @@ function upd(dt) {
       if (c.hold > 0) {
         c.hold -= dt;
         c.v = 0;
+        c.drs = false;
         if (c.hold <= 0) {
           // Pit strategy matches weather – never slicks in the rain, never inters/wets in the dry
           c.t = R.wxIdx === 2 ? 4
@@ -489,6 +505,21 @@ function upd(dt) {
       const dmgMul = 1 - 0.004 * (c.dmg || 0);
       let t = V[i] * c.skill * TYR[c.t].p * tfc(c.w, c.t) * tyreGrip(c.tyreT || 90, c.t) * R.weather.grip * dmgMul;
       t *= R.adapt;   // pace matching (ai.js): AI runs at the player's level
+      t *= c.lapF || 1;   // lap-to-lap consistency (personality)
+      // Personality: braking point. 'shed' = how much speed still has to be lost over the next few samples.
+      // Brave drivers (brk>0) carry extra speed into the braking zone, scared ones (brk<0) lift much earlier.
+      {
+        const shed = Math.max(0, (V[i] - V[(i + 6) % N]) / Math.max(1, V[i]));
+        if (shed > 0.02 && !c.pit) {
+          const bk = c.brk || 0;
+          t *= bk >= 0 ? 1 + 0.22 * bk * shed : 1 + 0.45 * bk * shed;
+          // Over-the-limit lock-ups: only brave + inconsistent drivers, worse in the wet
+          if (bk > 0.45 && shed > 0.2 && c.v > V[i] * 1.05 && !(c.spin > 0) && !c.punc &&
+              Math.random() < 0.004 * bk * (1 - (c.cons == null ? .8 : c.cons)) * (R.wxIdx ? 2 : 1) * dt) {
+            c.spin = 1.2; c.sa = 0;
+          }
+        }
+      }
       // Manage pace for tyre temp before applying speed
       if ((c.tyreT || 90) > TWIN[c.t][1] + 4) t *= 0.94;
       if ((c.tyreT || 90) < TWIN[c.t][0] - 8) t *= 0.9;
@@ -527,6 +558,7 @@ function upd(dt) {
       c.lp = lap;
 
       if (c.pit) {
+        c.drs = false;
         t = Math.min(t, 95);
         c.off = pOff(j);
         if (c.pit == 2 && j >= PN - 10) c.pit = 0;
@@ -535,31 +567,34 @@ function upd(dt) {
         // Racecraft: attack / defend / slipstream / DRS (js/ai.js) – replaces the old
         // 'trail the car ahead at 96 % speed' rule that stopped AI cars from ever overtaking.
         if (!noPass) t = aiRacecraft(c, t, i, dt);
-        // Avoid the player only while sharing the racing line.
+        else c.drs = false;   // no DRS under SC / yellow
+        // Avoid the player while sharing the racing line / close alongside.
         // If the player is off-track / gravel, AI keep racing — do not park behind them.
         const me = R.me;
         if (me && !me.dnf && !me.inPit && !c.me) {
           const playerOnTrack = Math.abs(me.off || 0) < W / 2 + 12;
           const gapMe = me.D - c.D;
           const lat = Math.abs((me.off || 0) - (c.off || 0));
-          if (playerOnTrack && gapMe > 0 && gapMe < 95 && lat < 48) {
-            if (me.v < c.v - 15 || gapMe < 55) {
-              t = Math.min(t, Math.max(60, me.v + gapMe * 1.1));
-              if (lat < 36) {
-                const prefer = (me.off || 0) >= 0 ? -1 : 1;
-                c.tOff = prefer * (29 + (1 - gapMe / 95) * 10);
-              }
-            }
+          // The player is an ordinary car for aiRacecraft (attack / defend / gap keeping), so this block is
+          // only a safety net: never run up the player's gearbox on the SAME line. A car on another line
+          // (lat >= 20) is free to race and pass – the old cap (lat < 50) glued AI to the player forever.
+          if (playerOnTrack && gapMe > 0 && gapMe < 100 && lat < 20) {
+            if (me.v < c.v - 12 || gapMe < 60) t = Math.min(t, Math.max(55, me.v + gapMe * 1.15));
           }
-          if (playerOnTrack && gapMe < 0 && gapMe > -70 && lat < 42 && R.t < 12) {
-            c.tOff = (c.off || 0) >= 0 ? 18 : -18;
+          // Side-by-side with player: actively create lateral space
+          if (playerOnTrack && Math.abs(gapMe) < 28 && lat < 12) {
+            const prefer = (c.off || 0) >= (me.off || 0) ? 1 : -1;
+            c.tOff = Math.max(-W / 2 + 10, Math.min(W / 2 - 10, (c.off || 0) + prefer * 14));
           }
         }
-        c.off += Math.max(-70 * dt, Math.min(70 * dt, c.tOff - c.off));
+        // Faster lateral movement so separation and attack/defence feel responsive
+        c.off += Math.max(-95 * dt, Math.min(95 * dt, c.tOff - c.off));
       }
 
       const prevV = c.v;
-      c.v += Math.max(-620 * dt, Math.min(260 * dt, t - c.v));
+      // Slightly higher accel when DRS is open so they actually use the straight
+      const accelCap = c.drs ? 310 : 260;
+      c.v += Math.max(-620 * dt, Math.min(accelCap * dt, t - c.v));
       // Hard braking leaves black rubber on the track (all cars)
       const braking = prevV - c.v > 180 * dt && c.v > 80 && !c.pit && Math.abs(c.off || 0) < W / 2 + 8;
       const locking = prevV - c.v > 350 * dt && c.v > 120;
@@ -580,6 +615,7 @@ function upd(dt) {
           if (!c.best || c.last < c.best) c.best = c.last;
         }
         c.ls = R.t;
+        c.lapF = 1 + (Math.random() - .5) * 0.06 * (1 - (c.cons == null ? .8 : c.cons));   // new lap, new pace form
       }
       {
         const trackWear = (R.ci != null && TRACK_WEAR[R.ci] != null) ? TRACK_WEAR[R.ci] : 1;
@@ -597,6 +633,66 @@ function upd(dt) {
           c.timePen = 0;
         }
         c.fin = R.t;
+      }
+    }
+
+    // ── AI ↔ AI separation (track-space) ─────────────────────────
+    // Cars live on (D, off). World pushes get overwritten every frame, so we
+    // enforce minimum gaps on those two parameters and also slow the trailing car.
+    {
+      const lim = W / 2 + 4;
+      const list = R.cars.filter(c => !c.me && !c.dnf && !c.hidden && !c.garage && !c.pit && !(c.hold > 0));
+      // Sort by track distance so we can treat "ahead / behind" consistently
+      list.sort((a, b) => b.D - a.D);
+
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        for (let j = i + 1; j < list.length; j++) {
+          const b = list[j]; // b is behind a (lower D)
+          const dD = a.D - b.D;
+          if (dD > 45) break; // further cars are sorted, so we can stop
+          if (dD < 0.5) continue;
+
+          const dOff = (a.off || 0) - (b.off || 0);
+          const absOff = Math.abs(dOff);
+
+          // Too close longitudinally and not far enough apart laterally
+          if (dD < 32 && absOff < 20) {
+            // 1) Lateral push – stronger when almost on top of each other
+            const need = 18 - absOff;
+            if (need > 0) {
+              const dir = dOff >= 0 ? 1 : -1;
+              // Prefer pushing the trailing car (b) more so the leader keeps its line
+              const pushA = need * 0.25;
+              const pushB = need * 0.7;
+              a.off = Math.max(-lim, Math.min(lim, (a.off || 0) + dir * pushA));
+              b.off = Math.max(-lim, Math.min(lim, (b.off || 0) - dir * pushB));
+            }
+
+            // 2) Longitudinal: slow the car behind when overlapping
+            if (dD < 16 && absOff < 14) {
+              b.v = Math.min(b.v, a.v * 0.92 + dD * 0.8);
+            }
+            if (dD < 9 && absOff < 11) {
+              // Force a small gap along the track
+              b.D = a.D - 9;
+              b.v = Math.min(b.v, a.v * 0.88);
+            }
+          }
+
+          // Real heavy overlap → light damage (only occasionally so packs don't explode)
+          if (dD < 8 && absOff < 7 && R.t - (b.hitT || 0) > 0.8) {
+            const hit = (8 - dD) + (7 - absOff);
+            if (hit > 5) {
+              a.dmg = Math.min(100, (a.dmg || 0) + 0.9);
+              b.dmg = Math.min(100, (b.dmg || 0) + 1.4);
+              b.hitT = a.hitT = R.t;
+            }
+          }
+
+          [a.x, a.y, a.a] = at(a.D, a.off);
+          [b.x, b.y, b.a] = at(b.D, b.off);
+        }
       }
     }
 

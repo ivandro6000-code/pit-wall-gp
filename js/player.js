@@ -8,7 +8,7 @@ function drive(dt) {
   const gripMul = wx.grip * (m.punc ? .65 : 1) * (1 - .45 * sl) * tg;
 
   if (m.inPit) {
-    // Garage: parked in the box until you decide to leave (FP / Quali)
+    // Garage: parked until the session release timer or driver input.
     if (m.garage) {
       m.vx = m.vy = 0; m.v = 0;
       const p = pitAt(m.pitT || 0.45);
@@ -20,8 +20,9 @@ function drive(dt) {
         m.engTip = engFeedback(m, m.lapLog && m.lapLog.length ? m.lapLog[m.lapLog.length - 1] : null);
         eng('Engineer: ' + (m.engTip || 'No flying laps yet – go out when ready.'));
       }
-      if (k.up) {
+      if (k.up || (m.autoGarageRelease && R.t >= m.releaseAt)) {
         m.garage = false;
+        m.autoGarageRelease = false;
         m.pitDone = true;
         m.pitStopped = false;
         m.showLaps = false;
@@ -84,7 +85,8 @@ function drive(dt) {
       return;
     }
 
-    const speed = (m.pitT < 0.42 || m.pitT > 0.55) ? 150 : 80;
+    // Slow zone covers the full garage strip; only entry/exit allow higher speed
+    const speed = (m.pitT < 0.14 || m.pitT > 0.88) ? 150 : 80;
     m.pitT += dt * speed / PLEN;
     if (m.pitT >= 1) { exitPit(); return; }
     const p = pitAt(m.pitT);
@@ -371,12 +373,17 @@ function drive(dt) {
     const rad = 20;
     if (e < rad && e > 0.1) {
       const nx = dx / e, ny = dy / e;
-      // Soft separation so cars don't sink into each other
-      const push = (rad - e) * 0.55;
+      // Strong separation so cars don't stay stacked on top of each other
+      const push = (rad - e) * 1.05;
       m.x += nx * push;
       m.y += ny * push;
-      c.x -= nx * push * 0.75;
-      c.y -= ny * push * 0.75;
+      c.x -= nx * push * 0.95;
+      c.y -= ny * push * 0.95;
+      // Also nudge the AI's track offset so the next frame doesn't put it back on top
+      if (c.off != null) {
+        const side = (m.off != null && m.off > (c.off || 0)) ? -1 : 1;
+        c.off = Math.max(-W / 2 - 4, Math.min(W / 2 + 4, (c.off || 0) + side * push * 0.35));
+      }
 
       // Closing speed along the contact normal (positive = moving into each other)
       const cvx = m.vx - (Math.cos(c.a) * c.v);

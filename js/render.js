@@ -237,14 +237,22 @@ function draw() {
       g.translate(p[0], p[1]);
       g.rotate(p[2]);
       const side = PS > 0 ? 1 : -1;
-      // Garage building
-      g.fillStyle = '#2a2a32';
-      g.fillRect(-30, side * 50, 60, 40);
-      g.fillStyle = TM[t][1];
-      g.fillRect(-30, side * 50, 60, 7);
-      g.fillRect(-30, side * 83, 60, 7);
-      g.fillStyle = '#15151c';
-      g.fillRect(-20, side * 57, 40, 26);
+      // Two nearby garage bays share this team's single pit box.
+      for (let bay = 0; bay < 2; bay++) {
+        const garage = pitAt(teamGarageFrac(t, bay));
+        const dx = garage[0] - p[0], dy = garage[1] - p[1];
+        g.save();
+        g.translate(dx * Math.cos(p[2]) + dy * Math.sin(p[2]), -dx * Math.sin(p[2]) + dy * Math.cos(p[2]));
+        g.rotate(garage[2] - p[2]);
+        g.fillStyle = '#2a2a32';
+        g.fillRect(-28, side * 50, 56, 40);
+        g.fillStyle = TM[t][1];
+        g.fillRect(-28, side * 50, 56, 6);
+        g.fillRect(-28, side * 84, 56, 6);
+        g.fillStyle = '#15151c';
+        g.fillRect(-24, side * 57, 48, 26);
+        g.restore();
+      }
       // AI cars in their boxes when held
       let aiWorking = false;
       if (R.cars) {
@@ -418,28 +426,31 @@ function draw() {
     g.fillText('SC', R.scX, R.scY - 16);
   }
 
-  for (const c of R.cars) {
-    if (c.hidden) continue; // towed away
-    if (Math.abs(c.x - m.x) < w / z && Math.abs(c.y - m.y) < h / z) {
-      car(c);
-      if (!c.me) {
-        g.fillStyle = c.dnf ? '#f66' : '#fff';
-        const label = c.dnf ? (c.towed ? 'TOW' : c.code)
-          : (!R.go && c.gridPos ? String(c.gridPos) : c.code);
-        g.fillText(label, c.x, c.y - 12);
-      }
-      // Wet spray behind cars when raining and moving
-      if (R.wxIdx > 0 && c.v > 40 && !c.inPit && !c.garage) {
-        const sp = Math.min(18, 4 + c.v * 0.04);
-        for (let k = 0; k < (R.wxIdx === 2 ? 3 : 1); k++) {
-          SPRAY.push({
-            x: c.x - Math.cos(c.a) * (12 + Math.random() * 18),
-            y: c.y - Math.sin(c.a) * (12 + Math.random() * 18),
-            vx: -Math.cos(c.a) * (20 + Math.random() * 40) + (Math.random() - 0.5) * 30,
-            vy: -Math.sin(c.a) * (20 + Math.random() * 40) + (Math.random() - 0.5) * 30,
-            l: 1, r: 3 + Math.random() * 6
-          });
-        }
+  // Draw cars sorted by track progress so the one further ahead paints on top
+  // (prevents random "car on top of car" look when they briefly overlap)
+  const drawCars = R.cars
+    .filter(c => !c.hidden && Math.abs(c.x - m.x) < w / z && Math.abs(c.y - m.y) < h / z)
+    .sort((a, b) => (a.D || 0) - (b.D || 0));
+
+  for (const c of drawCars) {
+    car(c);
+    if (!c.me) {
+      g.fillStyle = c.dnf ? '#f66' : '#fff';
+      const label = c.dnf ? (c.towed ? 'TOW' : c.code)
+        : (!R.go && c.gridPos ? String(c.gridPos) : c.code);
+      g.fillText(label, c.x, c.y - 12);
+    }
+    // Wet spray behind cars when raining and moving
+    if (R.wxIdx > 0 && c.v > 40 && !c.inPit && !c.garage) {
+      const sp = Math.min(18, 4 + c.v * 0.04);
+      for (let k = 0; k < (R.wxIdx === 2 ? 3 : 1); k++) {
+        SPRAY.push({
+          x: c.x - Math.cos(c.a) * (12 + Math.random() * 18),
+          y: c.y - Math.sin(c.a) * (12 + Math.random() * 18),
+          vx: -Math.cos(c.a) * (20 + Math.random() * 40) + (Math.random() - 0.5) * 30,
+          vy: -Math.sin(c.a) * (20 + Math.random() * 40) + (Math.random() - 0.5) * 30,
+          l: 1, r: 3 + Math.random() * 6
+        });
       }
     }
   }

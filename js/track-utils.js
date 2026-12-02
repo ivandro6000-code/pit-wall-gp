@@ -19,13 +19,19 @@ function at(s, off) {
   ];
 }
 
-// Team garage positions along the pit lane (same layout as drawn)
+// One shared pit box per team, with two nearby garage bays for the drivers.
 function teamBoxFrac(teamIdx) {
-  const n = Math.max(1, TM.length - 1);
-  return 0.22 + Math.max(0, Math.min(TM.length - 1, teamIdx | 0)) * (0.55 / n);
+  const n = Math.max(1, TM.length);
+  const start = 0.36;
+  const span  = 0.28;
+  const idx = Math.max(0, Math.min(n - 1, teamIdx | 0));
+  return start + (n === 1 ? 0 : idx / (n - 1)) * span;
+}
+function teamGarageFrac(teamIdx, garageSlot) {
+  return teamBoxFrac(teamIdx) + (garageSlot === 0 ? -0.008 : 0.008);
 }
 function myBoxFrac() {
-  if (!R || !R.me) return 0.45;
+  if (!R || !R.me) return 0.49;
   const ti = R.me.team != null ? R.me.team : Math.max(0, TM.findIndex(tm => tm[1] === R.me.col));
   return teamBoxFrac(ti);
 }
