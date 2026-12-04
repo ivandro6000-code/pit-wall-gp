@@ -1,13 +1,13 @@
 /* Keyboard and touch input */
 // ── Input ─────────────────────────────────────────────────────
-const km = { ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right' };
+const km = { ArrowUp: 'up', w: 'up', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right' };
 
 addEventListener('keydown', e => {
   Audio.resume();
   const k = km[e.key];
   if (k) { keys[k] = 1; e.preventDefault(); }
   else if (R) {
-    if (R.tyreSel && (e.key === 'Enter' || e.key === ' ')) { tsGo(); e.preventDefault(); return; }
+    if (R.tyreSel && (e.key === 'Enter' || e.key === ' ')) { tsGo(); e.preventEvent(); return; }
     if ((e.key === 'Escape' || e.key === 'Esc') && R.mode !== 'race' && R.go && !R.shown) {
       sessionResults(); e.preventDefault(); return;
     }
@@ -23,7 +23,6 @@ addEventListener('keydown', e => {
       const ty = +e.key - 1;
       if (R.tyreSel) { tsPick(ty); return; }
       R.me.nt = ty;
-      // Before race start, also set the starting compound
       if (!R.go) {
         R.me.t = ty;
         R.me.w = 0;
