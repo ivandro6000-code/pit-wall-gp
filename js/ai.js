@@ -46,7 +46,7 @@ function racingRoom(c, t, tOff) {
   for (const o of R.cars) {
     if (o === c || o.dnf || o.hidden || o.garage || o.pit || o.hold > 0 || o.inPit) continue;
     const dD = o.D - c.D;
-    if (dD > 24 || dD < -24) continue;
+    if (dD > 30 || dD < -30) continue;
     const dl = (o.off || 0) - cOff, adl = Math.abs(dl);
     if (adl > 56) continue;
     abreast++; grpV += o.v || 0;
@@ -54,7 +54,7 @@ function racingRoom(c, t, tOff) {
     if (adl >= ROOM + 6) continue;
 
     // never steer into a car that is alongside
-    if (Math.abs(dD) < 16 && (tOff - cOff) * dl > 0) tOff = cOff;
+    if (Math.abs(dD) < 22 && (tOff - cOff) * dl > 0) tOff = cOff;
 
     // priority: nose ahead wins, a dead heat goes to the better-placed car
     const theyHavePriority = dD > 1.5 || (Math.abs(dD) <= 1.5 && (o.rk != null && c.rk != null ? o.rk < c.rk : false));
@@ -186,9 +186,9 @@ function aiRacecraft(c, t, i, dt) {
           c.atkSide = wantSide;
           c.atkT = 0.55 + (1 - c.atk) * 0.45;
         }
-        atkLine = clamp(aOff + c.atkSide * 28);
+        atkLine = clamp(aOff + c.atkSide * 24);
 
-        if (gp < 40 && lat < 15) {
+        if (gp < 46 && lat < 14) {
           t = Math.min(t, a.v * (0.92 + 0.06 * c.atk) + 4);          // wait for the gap
         } else if (gp < 50 && lat >= 15) {
           const edge = Math.max(0, c.atk - (a.def || 0.7) + 0.3);
@@ -204,8 +204,8 @@ function aiRacecraft(c, t, i, dt) {
 
     // Gap keeping – ALWAYS on, only for cars sharing the same line (a car alongside may pass)
     if (gp > 0 && lat < 17) {
-      if (gp < 14 * foll) t = Math.min(t, a.v * 0.94);
-      if (gp < 8 * foll)  t = Math.min(t, a.v * 0.88);
+      if (gp < 17 * foll) t = Math.min(t, a.v * 0.94);
+      if (gp < 10 * foll) t = Math.min(t, a.v * 0.88);
     }
   } else {
     c.atkSide = 0;
@@ -231,6 +231,41 @@ function aiRacecraft(c, t, i, dt) {
     const hot = (c.tyreT || 90) > (typeof TWIN !== 'undefined' ? TWIN[c.t][1] + 2 : 105);
     const worn = (c.w || 0) > 58;
     if (hot || worn) t *= 0.982;
+  }
+
+  // ── Aggressive moves: an eager AI may squeeze the player toward the edge – stewards punish it if the player is forced off ──
+  const mp = R.me;
+  if (mp && R.mode === 'race' && R.go && !mp.dnf && !mp.inPit && !mp.garage && !c.pit && !(R.sc || R.scPhase || R.flag)) {
+    const dD = c.D - mp.D, lg = (mp.off || 0) - cOff;
+    if (c.sqT > 0) {
+      c.sqT -= dt;
+      tOff = (mp.off || 0) - Math.sign(c.sqSide || 1) * CAR_WID * 0.7;     // move over onto the player
+      if (Math.abs(mp.off || 0) > W / 2 + 1) c.sqHit = true;
+      if (c.sqT <= 0 && c.sqHit) { issueTimePen(c, 5, c.code + ' forced a car off the track'); c.sqHit = false; }
+    } else if (!(c.sqCD > R.t) && Math.abs(dD) < 26 && Math.abs(lg) > 10 && Math.abs(lg) < 45 && c.atk > 0.7 &&
+               Math.random() < 0.06 * c.atk * dt) {
+      c.sqT = 0.9; c.sqSide = Math.sign(lg) || 1; c.sqHit = false; c.sqCD = R.t + 30;
+    }
+  }
+
+  // ── Mistakes: now and then an AI car runs wide / off the track ──
+  if (R.mode === 'race' && R.go && !c.pit && !(R.sc || R.scPhase || R.flag)) {
+    if (c.excT > 0) {
+      c.excT -= dt;
+      tOff = c.excSide * (W / 2 + 12);                                  // beyond the white line
+      t = Math.min(t, Math.max(110, (V[i] || 200) * 0.5));
+    } else {
+      if (c.v > 120 && V[i] < 280 && !(c.spin > 0) && !(c.drift > 0) && !(c.excCD > R.t)) {
+        const a0 = (i + N - 4) % N, b0 = (i + 4) % N;
+        const cr = tx[a0] * ty[b0] - ty[a0] * tx[b0];
+        const rate = 0.02 * (1.15 - (c.cons == null ? 0.8 : c.cons)) * (1 + Math.max(0, c.brk || 0)) * (R.wxIdx ? 2.5 : 1) * (1 + (c.w || 0) / 100);
+        if (Math.abs(cr) > 0.08 && Math.random() < rate * dt) {
+          c.excT = 1.6 + Math.random() * 1.2; c.excSide = -Math.sign(cr); c.excCD = R.t + 45;   // outside of the corner
+          tlNote(c.code + ' runs wide!');
+        }
+      }
+      if (Math.abs(c.off || 0) > W / 2 + 2) t = Math.min(t, 150);       // rejoining slowly
+    }
   }
 
   c.tOff = tOff;

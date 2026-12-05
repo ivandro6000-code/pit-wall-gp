@@ -1,17 +1,39 @@
 /* Teams, drivers, circuits, tyres, weather, constants */
 // ── 2025 F1 Grid ─────────────────────────────────────────────
+// UI colours = official F1 2025 team colours
 const TM = [
-  ['Red Bull',      '#2a3bff'],
-  ['Ferrari',       '#e10600'],
-  ['Mercedes',      '#00d2be'],
+  ['Red Bull',      '#3671c6'],
+  ['Ferrari',       '#e80020'],
+  ['Mercedes',      '#27f4d2'],
   ['McLaren',       '#ff8000'],
-  ['Aston Martin',  '#00875a'],
-  ['Alpine',        '#ff5fb0'],
-  ['Williams',      '#00a0e0'],
-  ['Racing Bulls',  '#9fb4ff'],
-  ['Haas',          '#d0d3d8'],
-  ['Sauber',        '#7be04a']
+  ['Aston Martin',  '#229971'],
+  ['Alpine',        '#ff87bc'],
+  ['Williams',      '#64c4ff'],
+  ['Racing Bulls',  '#6692ff'],
+  ['Haas',          '#b6babd'],
+  ['Sauber',        '#52e252']
 ];
+
+// Car liveries (2025 season), same order as TM.  body = main paint, alt = second colour,
+// acc = sponsor / accent colour, wing = wing + endplate paint
+const LIVERY = [
+  { body: '#1b2a6b', alt: '#d51b3a', acc: '#ffc20e', wing: '#14204f' }, // Red Bull – matte navy, red + yellow
+  { body: '#e10600', alt: '#ffffff', acc: '#fff200', wing: '#c40500' }, // Ferrari – rosso corsa, white, Shell yellow
+  { body: '#c9cdd1', alt: '#111418', acc: '#00d2be', wing: '#a8adb2' }, // Mercedes – silver / black / Petronas teal
+  { body: '#ff8000', alt: '#111418', acc: '#47c7fc', wing: '#ff8000' }, // McLaren – papaya, black, cyan
+  { body: '#00665f', alt: '#00403c', acc: '#cedc00', wing: '#00554f' }, // Aston Martin – racing green + lime
+  { body: '#0a5ccf', alt: '#ff87bc', acc: '#ffffff', wing: '#0a2d7a' }, // Alpine – blue + BWT pink
+  { body: '#0a2a5e', alt: '#00a0dd', acc: '#ffffff', wing: '#06193a' }, // Williams – navy + light blue
+  { body: '#f4f6fb', alt: '#1634cb', acc: '#e0203a', wing: '#1634cb' }, // Racing Bulls – white + blue
+  { body: '#f3f4f6', alt: '#e10600', acc: '#111111', wing: '#2b2d31' }, // Haas – white, red, black
+  { body: '#52e252', alt: '#0b0b0d', acc: '#ffffff', wing: '#0b0b0d' }  // Kick Sauber – neon green + black
+];
+
+// 2025 race numbers
+const NUMS = {
+  VER: 1, TSU: 22, LEC: 16, HAM: 44, RUS: 63, ANT: 12, NOR: 4, PIA: 81, ALO: 14, STR: 18,
+  GAS: 10, COL: 43, ALB: 23, SAI: 55, LAW: 30, HAD: 6, OCO: 31, BEA: 87, HUL: 27, BOR: 5
+};
 
 // Real 2025 drivers: [code, full name] paired with teams above (2 per team)
 const DRIVERS = [
@@ -179,12 +201,12 @@ let VT = 450; // set per track in build() from TRACK_TOP_KMH
 // Calibrated so top-speed braking is comparable to the AI's profile, while low-speed braking is gentle.
 const BRAKE = {
   // Tuned so full brake from top speed takes ~2.0 s (was ~1.0 s with the old 130/680 pair).
-  low: 70,      // u/s² from mechanical grip alone
-  aero: 320,    // extra u/s² at top speed from downforce
-  ramp: .22,    // s for the pedal to reach full pressure
-  release: .1,  // s to come fully off the pedal
-  tipIn: .22,   // s for throttle to build to 100%
-  lift: .12,    // s for throttle to drop to 0
+  low: 84,      // u/s² from mechanical grip alone   (fitted: 300→100 km/h ≈ 2.0 s, 300→0 ≈ 3.5 s)
+  aero: 45,     // extra u/s² at 300 km/h from downforce
+  ramp: .10,    // s for the pedal to reach full pressure
+  release: .06, // s to come fully off the pedal
+  tipIn: .12,   // s for throttle to build to 100%
+  lift: .07,    // s for throttle to drop to 0
   turn: .15     // share of braking force lost at full steering lock
 };
 

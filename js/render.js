@@ -504,7 +504,7 @@ function draw() {
       g.fillStyle = c.dnf ? '#f66' : '#fff';
       const label = c.dnf ? (c.towed ? 'TOW' : c.code)
         : (!R.go && c.gridPos ? String(c.gridPos) : c.code);
-      g.fillText(label, c.x, c.y - 12);
+      g.fillText(label, c.x, c.y - 26);
     }
     // Wet spray behind cars when raining and moving
     if (R.wxIdx > 0 && c.v > 40 && !c.inPit && !c.garage) {
@@ -670,7 +670,7 @@ function draw() {
     g.font = '11px system-ui'; g.fillStyle = '#aaa';
     g.fillText(tr('leavePits'), panelX + 10, panelY + 34);
     g.fillStyle = '#8cf'; g.font = '12px system-ui';
-    const tip = m.engTip || 'No laps yet. Go out, then box for feedback.';
+    const tip = m.engTip || et('noLapsHud');
     const words = tip.split(' ');
     let line = '', ly = panelY + 52;
     for (const w of words) {

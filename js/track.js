@@ -118,7 +118,7 @@ function build(ci) {
   const cc = CURB_SPEC[ci] || ['#d22', '#ffffff'];
   CURB_A = cc[0]; CURB_B = cc[1];
   // Barrier layout for this circuit: tight city walls or a wall behind a run-off area
-  if (IS_STREET) { WALL_IN = 26; WALL_OUT = 35; TYRE_ROWS = [21]; RUN_IN = 4; RUN_OUT = 26; KERB_W = 7; }
+  if (IS_STREET) { WALL_IN = 26; WALL_OUT = 35; TYRE_ROWS = [21]; RUN_IN = 4; RUN_OUT = 32; KERB_W = 7; } // slightly more apron than pure wall
   else           { WALL_IN = 92; WALL_OUT = 98; TYRE_ROWS = [87, 78]; RUN_IN = 4; RUN_OUT = 92; KERB_W = 12; } // wide run-off (was wall at 46)
 
   // Uniform 300% scale of the whole layout; track width W stays fixed.
@@ -176,16 +176,42 @@ function build(ci) {
     V[b] = Math.min(V[b], Math.sqrt(V[a] * V[a] + 380 * step));
   }
 
+  // Racing line for the AI: outside on entry, apex on the inside, outside again on exit.
+  // Offset along the track normal; positive curvature (cr > 0) has its apex on the +normal side.
+  RLINE = new Float32Array(N);
+  {
+    const I = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const a = (i + N - 4) % N, b = (i + 4) % N;
+      I[i] = Math.max(-1, Math.min(1, (tx[a] * ty[b] - ty[a] * tx[b]) / 0.30));
+    }
+    const lim = W / 2 - 22;
+    for (let i = 0; i < N; i++) {
+      let ah = 0, bk = 0;
+      for (let k = 4; k <= 16; k++) { ah += I[(i + k) % N]; bk += I[(i - k + N) % N]; }
+      ah /= 13; bk /= 13;
+      const own = I[i], out = -(ah * 0.9 + bk * 0.6);
+      RLINE[i] = lim * Math.max(-1, Math.min(1, own * 0.95 + out * (1 - Math.abs(own))));
+    }
+    for (let p = 0; p < 4; p++) {
+      const T = RLINE.slice();
+      for (let i = 0; i < N; i++)
+        RLINE[i] = .1 * T[(i + N - 2) % N] + .2 * T[(i + N - 1) % N] + .4 * T[i] + .2 * T[(i + 1) % N] + .1 * T[(i + 2) % N];
+    }
+  }
+
   WALL_SEGMENTS = []; // barriers are a distance band around the centre-line (see collision code)
 
   // Paved run-off on the OUTSIDE of corners (2 = tarmac)
-  // Street circuits normally skip this, but desert street tracks (Jeddah) get sand traps
+  // Street circuits get a modest apron; desert street tracks (Jeddah etc.) get sand traps.
+  // Famous zones (Baku T1, Monaco T1) are expanded further after the LIM setup.
   RUN_T = new Uint8Array(N); RUN_S = new Int8Array(N); RPG = new Path2D(); RPT = new Path2D();
   if (W >= 78 || IS_SAND) {
     for (let i = 0; i < N; i++) {
       const a = (i + N - 4) % N, b = (i + 4) % N, cr = tx[a] * ty[b] - ty[a] * tx[b];
-      // Mark corners for paved run-off
-      const thr = IS_SAND ? 0.12 : 0.15;
+      // Mark corners for paved run-off (street circuits get a slightly lower threshold so
+      // famous tight corners still receive a visible asphalt apron)
+      const thr = IS_SAND ? 0.12 : (IS_STREET ? 0.11 : 0.15);
       if (Math.abs(cr) > thr) {
         RUN_S[i] = cr > 0 ? -1 : 1;
         RUN_T[i] = 2;
@@ -240,6 +266,81 @@ function build(ci) {
     for (const A of [LIM_N, LIM_P]) for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < N; i++) A[i] = Math.min(A[i], A[(i + N - 1) % N] + 4);
       for (let i = N - 1; i >= 0; i--) A[i] = Math.min(A[i], A[(i + 1) % N] + 4);
+    }
+  }
+
+  // Famous multi-path runoff zones.
+  // Baku T1: large asphalt runoff.
+  // Monza T1 (Prima Variante): historically three asphalt roads –
+  //   1) proper right-left racing line through the chicane
+  //   2) straight-on escape road
+  //   3) intermediate cut across the second part of the chicane
+  // Open a wide continuous asphalt zone + push walls so all three are usable.
+  if (ci === 15 || ci === 16) {
+    // Locate the first strong corner / chicane in the opening portion of the lap
+    let bestI = 0, bestCr = 0;
+    const limScan = Math.floor(N * (ci === 15 ? 0.20 : 0.12));
+    for (let i = 8; i < limScan; i++) {
+      const a = (i + N - 4) % N, b = (i + 4) % N;
+      const cr = Math.abs(tx[a] * ty[b] - ty[a] * tx[b]);
+      if (cr > bestCr) { bestCr = cr; bestI = i; }
+    }
+    if (bestCr > 0.07) {
+      const a0 = (bestI + N - 4) % N, b0 = (bestI + 4) % N;
+      const outside = (tx[a0] * ty[b0] - ty[a0] * tx[b0]) > 0 ? -1 : 1;
+
+      if (ci === 15) {
+        // MONZA – three roads: racing line + straight-on escape + intermediate cut
+        // Extend well back into the braking zone and past the exit of the chicane
+        const halfW = 34;
+        for (let k = -halfW; k <= halfW; k++) {
+          const i = (bestI + k + N) % N;
+          RUN_T[i] = 2;
+          RUN_S[i] = outside;           // deep apron on the outside (escape road)
+          const deep = 70;              // deep enough for the classic straight-on escape
+          const shallow = 30;           // room for the intermediate cut / aggressive line
+          if (outside > 0) {
+            LIM_P[i] = Math.max(LIM_P[i], WALL_IN - CAR_HW + deep);
+            LIM_N[i] = Math.max(LIM_N[i], WALL_IN - CAR_HW + shallow);
+          } else {
+            LIM_N[i] = Math.max(LIM_N[i], WALL_IN - CAR_HW + deep);
+            LIM_P[i] = Math.max(LIM_P[i], WALL_IN - CAR_HW + shallow);
+          }
+        }
+      } else {
+        // BAKU T1 – large single-side asphalt runoff
+        const halfW = 16;
+        for (let k = -halfW; k <= halfW; k++) {
+          const i = (bestI + k + N) % N;
+          RUN_T[i] = 2;
+          RUN_S[i] = outside;
+          const extra = 52;
+          if (outside > 0) LIM_P[i] = Math.max(LIM_P[i], WALL_IN - CAR_HW + extra);
+          else             LIM_N[i] = Math.max(LIM_N[i], WALL_IN - CAR_HW + extra);
+        }
+      }
+
+      // Smooth LIM transitions so the wall doesn't jump
+      for (const A of [LIM_N, LIM_P]) {
+        for (let pass = 0; pass < 3; pass++) {
+          for (let i = 0; i < N; i++) A[i] = Math.min(A[i], A[(i + N - 1) % N] + 3);
+          for (let i = N - 1; i >= 0; i--) A[i] = Math.min(A[i], A[(i + 1) % N] + 3);
+        }
+      }
+      // Rebuild paved-runoff path so the visual apron covers the expanded zone
+      RPT = new Path2D();
+      let prev = -1;
+      const depthBoost = ci === 15 ? 40 : 22;
+      for (let i = 0; i < N; i++) {
+        const ty_ = RUN_T[i];
+        if (!ty_) { prev = -1; continue; }
+        const depth = (RUN_IN + RUN_OUT) / 2 + depthBoost;
+        const o = RUN_S[i] * (W / 2 + depth);
+        const px = X[i] - ty[i] * o, py = Y[i] + tx[i] * o;
+        if (prev === i - 1 && RUN_T[i - 1] === ty_ && RUN_S[i - 1] === RUN_S[i]) RPT.lineTo(px, py);
+        else RPT.moveTo(px, py);
+        prev = i;
+      }
     }
   }
 

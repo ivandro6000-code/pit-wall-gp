@@ -1,189 +1,125 @@
 /* F1 car, pit crew and safety car drawing */
 // ── Draw F1 car (+x = forward) ────────────────────────────────
+// Drawn in METRES (then scaled by UM): 5.5 m long, 2.0 m wide, 3.5 m wheelbase,
+// front tyre 0.305 m wide, rear 0.405 m, both ~0.72 m in diameter – so it matches the track width.
 function car(c) {
   g.save();
   g.translate(c.x, c.y);
   g.rotate(c.a);
-  const s = 0.75;
-  g.scale(s, s);
+  g.scale(UM, UM);
   const dz = c.dz || [0, 0, 0, 0];
-  const col = c.col || '#888';
-  // subtle body shadow
-  g.fillStyle = 'rgba(0,0,0,0.28)';
-  g.beginPath();
-  g.ellipse(0, 2, 20, 9, 0, 0, 6.3);
-  g.fill();
+  const lv = LIVERY[c.team] || { body: c.col || '#888', alt: '#222', acc: '#fff', wing: c.col || '#888' };
+  const rect = (x, y, w, h, f) => { g.fillStyle = f; g.fillRect(x, y, w, h); };
+  const poly = (pts, f) => {
+    g.fillStyle = f; g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+    for (let k = 1; k < pts.length; k++) g.lineTo(pts[k][0], pts[k][1]);
+    g.closePath(); g.fill();
+  };
+  // symmetric shape: half = points on the +y side from front to back
+  const sym = (half, f) => poly(half.concat(half.slice().reverse().map(p => [p[0], -p[1]])), f);
 
-  // ── Tyres (sidewall + rim) ──
-  const drawTyre = (tx, ty, punct) => {
-    g.fillStyle = '#0d0d0f';
-    g.fillRect(tx, ty - 2.6, 8.2, 5.2);
-    g.fillStyle = '#2a2a30';
-    g.fillRect(tx + 1.5, ty - 1.4, 5.2, 2.8);
-    g.fillStyle = '#555';
-    g.beginPath(); g.arc(tx + 4.1, ty, 1.3, 0, 6.3); g.fill();
+  // shadow
+  g.fillStyle = 'rgba(0,0,0,0.28)';
+  g.beginPath(); g.ellipse(-0.1, 0.1, 2.95, 1.1, 0, 0, 6.3); g.fill();
+
+  // ── Tyres: front axle x=+1.55 (0.305 wide), rear axle x=-1.95 (0.405 wide) ──
+  const tyre = (cx, cy, len, wid, punct, rot) => {
+    g.save(); g.translate(cx, cy); g.rotate(rot || 0); g.translate(-cx, -cy);
+    rect(cx - len / 2, cy - wid / 2, len, wid, '#0d0d0f');
+    rect(cx - len / 2 + 0.07, cy - wid / 2 + 0.04, len - 0.14, wid - 0.08, '#24242a');
+    g.restore();
     if (punct) {
-      g.strokeStyle = '#fb3'; g.lineWidth = 1.3;
-      g.beginPath();
-      g.moveTo(tx + 8, ty);
-      g.lineTo(tx + 14 + Math.random() * 6, ty + (Math.random() - 0.5) * 5);
-      g.stroke();
+      g.strokeStyle = '#fb3'; g.lineWidth = 0.15;
+      g.beginPath(); g.moveTo(cx + len / 2, cy);
+      g.lineTo(cx + len / 2 + 0.6 + Math.random() * 0.8, cy + (Math.random() - 0.5) * 0.7); g.stroke();
     }
   };
-  drawTyre(5.5, -10.2, c.punc);
-  drawTyre(-14.5, -10.2, false);
-  drawTyre(5.5, 10.2, c.punc);
-  drawTyre(-14.5, 10.2, false);
+  const sa = Math.max(-0.6, Math.min(0.6, c.steer || 0));   // front wheels visibly steer
+  tyre(1.55, -0.83, 0.70, 0.305, c.punc, sa); tyre(1.55, 0.83, 0.70, 0.305, c.punc, sa);
+  tyre(-1.95, -0.80, 0.72, 0.405, false); tyre(-1.95, 0.80, 0.72, 0.405, false);
+  // wheel arms
+  rect(1.5, -0.7, 0.08, 0.5, '#1a1a1e'); rect(1.5, 0.2, 0.08, 0.5, '#1a1a1e');
+  rect(-2.0, -0.7, 0.08, 0.5, '#1a1a1e'); rect(-2.0, 0.2, 0.08, 0.5, '#1a1a1e');
 
   // ── Floor / plank ──
-  g.fillStyle = '#111';
-  g.fillRect(-17, -9.5, 30, 19);
+  sym([[1.3, 0.62], [0.9, 0.78], [-1.7, 0.78], [-2.1, 0.5]], '#141519');
 
-  // ── Sidepods + bargeboard hint ──
-  g.fillStyle = col;
-  g.beginPath();
-  g.moveTo(7, -7.2);
-  g.lineTo(-11, -6.4);
-  g.lineTo(-15, -3.2);
-  g.lineTo(-15.5, 0);
-  g.lineTo(-15, 3.2);
-  g.lineTo(-11, 6.4);
-  g.lineTo(7, 7.2);
-  g.lineTo(9.5, 4.2);
-  g.lineTo(9.5, -4.2);
-  g.closePath();
-  g.fill();
-  g.strokeStyle = 'rgba(255,255,255,0.18)';
-  g.lineWidth = 0.9;
-  g.beginPath();
-  g.moveTo(6, -6.8); g.lineTo(-10, -5.9);
-  g.moveTo(6, 6.8); g.lineTo(-10, 5.9);
-  g.stroke();
-  if (dz[2] > 35) { g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(-12, -7.2, 11, 5.5); }
-  if (dz[3] > 35) { g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(-12, 1.7, 11, 5.5); }
+  // ── Sidepods + engine cover (main livery colour) ──
+  sym([[1.35, 0.27], [0.7, 0.34], [0.35, 0.6], [-0.5, 0.64], [-1.4, 0.52], [-1.9, 0.3], [-2.45, 0.12]], lv.body);
+  // second colour: nose-tip band, engine-cover stripe, sidepod flash
+  rect(-2.4, -0.07, 2.2, 0.14, lv.alt);
+  poly([[0.1, 0.62], [-0.9, 0.64], [-0.9, 0.5], [0.1, 0.5]], lv.alt);
+  poly([[0.1, -0.62], [-0.9, -0.64], [-0.9, -0.5], [0.1, -0.5]], lv.alt);
+  // accent line (sponsor colour) along the sidepod edge
+  g.strokeStyle = lv.acc; g.lineWidth = 0.06;
+  g.beginPath(); g.moveTo(0.3, -0.58); g.lineTo(-1.3, -0.5); g.moveTo(0.3, 0.58); g.lineTo(-1.3, 0.5); g.stroke();
+  // sidepod inlets
+  rect(0.4, -0.5, 0.14, 0.2, '#0b0b0d'); rect(0.4, 0.3, 0.14, 0.2, '#0b0b0d');
+  if (dz[2] > 35) { g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(-1.4, -0.62, 1.5, 0.5); }
+  if (dz[3] > 35) { g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(-1.4, 0.12, 1.5, 0.5); }
 
-  // ── Engine cover / airbox ──
-  g.fillStyle = col;
-  g.beginPath();
-  g.moveTo(-4, -4.2);
-  g.lineTo(-14, -3.6);
-  g.lineTo(-15, 0);
-  g.lineTo(-14, 3.6);
-  g.lineTo(-4, 4.2);
-  g.lineTo(-2, 2.5);
-  g.lineTo(-2, -2.5);
-  g.closePath();
-  g.fill();
-  g.fillStyle = '#1a1a1e';
-  g.fillRect(-11, -2.8, 7, 5.6);
-  g.fillStyle = '#333';
-  g.fillRect(-9.5, -1.6, 4, 3.2);
+  // ── Nose cone ──
+  poly([[2.45, 0], [2.3, 0.11], [1.3, 0.27], [1.3, -0.27], [2.3, -0.11]], lv.body);
+  poly([[2.45, 0], [2.3, 0.11], [1.95, 0.16], [1.95, -0.16], [2.3, -0.11]], lv.alt);
 
-  // ── Nose ──
-  g.fillStyle = col;
-  g.beginPath();
-  g.moveTo(19.5, 0);
-  g.lineTo(9, -3.4);
-  g.lineTo(8, -2);
-  g.lineTo(8, 2);
-  g.lineTo(9, 3.4);
-  g.closePath();
-  g.fill();
-  g.fillStyle = '#222';
-  g.fillRect(17.5, -1.4, 2.5, 2.8);
+  // ── Cockpit: helmet, halo, airbox ──
+  rect(-0.95, -0.17, 0.75, 0.34, '#0e0f12');                 // airbox
+  g.fillStyle = '#e8e8ec'; g.beginPath(); g.arc(0.35, 0, 0.17, 0, 6.3); g.fill();   // helmet
+  rect(0.3, -0.1, 0.1, 0.2, lv.acc);
+  g.strokeStyle = '#26262c'; g.lineWidth = 0.09;             // halo
+  g.beginPath(); g.moveTo(0.1, -0.3); g.lineTo(0.95, -0.06); g.moveTo(0.1, 0.3); g.lineTo(0.95, 0.06);
+  g.moveTo(0.1, -0.3); g.lineTo(0.1, 0.3); g.stroke();
+  // mirrors
+  rect(0.85, -0.78, 0.2, 0.12, '#1a1a1e'); rect(0.85, 0.66, 0.2, 0.12, '#1a1a1e');
 
-  // ── Mirrors ──
-  g.fillStyle = '#222';
-  g.fillRect(4, -9.5, 3.5, 1.6);
-  g.fillRect(4, 7.9, 3.5, 1.6);
-  g.fillStyle = '#89c';
-  g.globalAlpha = 0.5;
-  g.fillRect(5, -9.2, 2, 1);
-  g.fillRect(5, 8.2, 2, 1);
-  g.globalAlpha = 1;
-
-  // ── Halo ──
-  g.fillStyle = '#1c1c20';
-  g.beginPath();
-  g.moveTo(-5.5, -3.2);
-  g.lineTo(4.5, -3.2);
-  g.lineTo(5.2, -2);
-  g.lineTo(5.2, 2);
-  g.lineTo(4.5, 3.2);
-  g.lineTo(-5.5, 3.2);
-  g.lineTo(-6.2, 2);
-  g.lineTo(-6.2, -2);
-  g.closePath();
-  g.fill();
-  g.fillStyle = '#6af';
-  g.globalAlpha = 0.45;
-  g.fillRect(-4, -2.2, 8, 4.4);
-  g.globalAlpha = 1;
-  g.fillStyle = '#2a2a30';
-  g.fillRect(-1.2, -3.2, 2.4, 6.4);
-
-  // ── Front wing ──
+  // ── Front wing: 2.0 m wide ──
   if (dz[0] < 70) {
-    const fwCol = dz[0] > 40 ? '#3a3a40' : col;
-    g.fillStyle = fwCol;
-    g.fillRect(18.2, -10.5, 4.2, 21);
-    g.fillStyle = '#1a1a1e';
-    g.fillRect(17.8, -11.2, 5.2, 1.8);
-    g.fillRect(17.8, 9.4, 5.2, 1.8);
-    g.fillStyle = fwCol;
-    g.fillRect(20.5, -9, 2.2, 18);
-    g.fillStyle = '#222';
-    g.fillRect(22.2, -10.8, 1.4, 21.6);
+    const fw = dz[0] > 40 ? '#3a3a40' : lv.wing;
+    rect(2.15, -1.0, 0.6, 2.0, '#141519');
+    rect(2.2, -0.96, 0.5, 1.92, fw);
+    rect(2.52, -0.96, 0.2, 1.92, lv.alt === '#ffffff' ? lv.acc : lv.alt);
+    rect(2.12, -1.03, 0.66, 0.08, '#101114'); rect(2.12, 0.95, 0.66, 0.08, '#101114');   // endplates
+    rect(2.3, -0.08, 0.3, 0.16, '#202026');                                               // nose pylon
     if (dz[0] > 50) {
-      g.strokeStyle = '#fb3'; g.lineWidth = 1.1;
-      g.beginPath(); g.moveTo(20, -9); g.lineTo(25, -13); g.stroke();
-      g.beginPath(); g.moveTo(20, 9); g.lineTo(24, 12); g.stroke();
+      g.strokeStyle = '#fb3'; g.lineWidth = 0.1;
+      g.beginPath(); g.moveTo(2.6, -0.9); g.lineTo(3.2, -1.4); g.moveTo(2.6, 0.9); g.lineTo(3.1, 1.3); g.stroke();
     }
   } else {
-    g.fillStyle = '#333';
-    g.fillRect(17.5, -3, 3.5, 6);
+    rect(2.2, -0.15, 0.4, 0.3, '#333');
   }
 
-  // ── Rear wing (DRS flap lifts when active) ──
+  // ── Rear wing: 0.95 m wide, DRS flap opens (green) ──
   if (dz[1] < 75) {
-    const rwCol = dz[1] > 40 ? '#3a3a40' : col;
-    g.fillStyle = '#1a1a1e';
-    g.fillRect(-18.5, -9.2, 2.6, 18.4);
-    g.fillStyle = rwCol;
-    g.fillRect(-21.5, -6.8, 5.5, 2.4);
-    g.fillRect(-21.5, 4.4, 5.5, 2.4);
-    const flapY = c.drs ? -9.2 : -6.2;
-    g.fillStyle = c.drs ? 'rgb(26, 212, 26)' : rwCol;
-    g.fillRect(-21.2, flapY, 5, 2.1);
-    g.fillStyle = '#222';
-    g.fillRect(-19.2, -5.5, 2.2, 11);
+    const rw = dz[1] > 40 ? '#3a3a40' : lv.wing;
+    rect(-2.4, -0.1, 0.7, 0.2, '#16171b');                                                // crash structure / beam
+    rect(-2.78, -0.5, 0.42, 1.0, '#141519');
+    rect(-2.74, -0.46, 0.34, 0.92, rw);
+    const fy = c.drs ? -0.58 : -0.46;                                                     // DRS flap
+    rect(-2.78, fy, 0.18, c.drs ? 1.16 : 0.92, c.drs ? 'rgb(26, 212, 26)' : lv.acc);
+    rect(-2.82, -0.54, 0.5, 0.06, '#101114'); rect(-2.82, 0.48, 0.5, 0.06, '#101114');    // endplates
     if (dz[1] > 55) {
-      g.strokeStyle = '#fb3'; g.lineWidth = 1;
-      g.beginPath(); g.moveTo(-20, -7); g.lineTo(-24, -11); g.stroke();
+      g.strokeStyle = '#fb3'; g.lineWidth = 0.1;
+      g.beginPath(); g.moveTo(-2.7, -0.5); g.lineTo(-3.3, -1.1); g.stroke();
     }
   } else {
-    g.fillStyle = '#333';
-    g.fillRect(-18, -3, 3.5, 6);
+    rect(-2.4, -0.2, 0.5, 0.4, '#333');
   }
 
-  // ── Number / roundel ──
-  g.fillStyle = '#fff';
-  g.beginPath(); g.arc(-1, 0, 2.6, 0, 6.3); g.fill();
-  g.fillStyle = '#111';
-  g.font = 'bold 3.2px system-ui';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText((c.code || '??').slice(0, 2), -1, 0.2);
+  // ── Race number on the engine cover ──
+  const num = c.num != null ? c.num : (NUMS[c.code] != null ? NUMS[c.code] : '');
+  g.save();
+  g.fillStyle = (lv.body === '#f4f6fb' || lv.body === '#f3f4f6' || lv.body === '#c9cdd1' || lv.body === '#52e252') ? '#111' : '#fff';
+  g.font = (String(num).length > 1 ? 'bold 0.36px' : 'bold 0.42px') + ' system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(String(num), -1.25, 0.28);
+  g.restore();
 
   // ── Player highlight + DRS ring ──
   if (c.me) {
-    g.strokeStyle = '#ff0';
-    g.lineWidth = 2.1;
-    g.beginPath(); g.arc(0, 0, 25, 0, 6.3); g.stroke();
+    g.strokeStyle = '#ff0'; g.lineWidth = 0.28;
+    g.beginPath(); g.arc(0, 0, 3.6, 0, 6.3); g.stroke();
     if (c.drs) {
-      g.strokeStyle = '#0f0';
-      g.lineWidth = 1.7;
-      g.beginPath(); g.arc(0, 0, 29, 0, 6.3); g.stroke();
+      g.strokeStyle = '#0f0'; g.lineWidth = 0.22;
+      g.beginPath(); g.arc(0, 0, 4.1, 0, 6.3); g.stroke();
     }
   }
   g.restore();
@@ -195,12 +131,12 @@ function drawPitCrew(side, col, busy, standDown) {
   const crew = busy
     ? [
         // around the car: FL, FR, RL, RR, front wing, rear, traffic light / jack
-        { x: 14, y: -18, role: 'gun' },
-        { x: 14, y: 18, role: 'gun' },
-        { x: -12, y: -18, role: 'gun' },
-        { x: -12, y: 18, role: 'gun' },
-        { x: 22, y: 0, role: 'wing' },
-        { x: -22, y: 0, role: 'rear' },
+        { x: 12, y: -18, role: 'gun' },
+        { x: 12, y: 18, role: 'gun' },
+        { x: -15, y: -18, role: 'gun' },
+        { x: -15, y: 18, role: 'gun' },
+        { x: 26, y: 0, role: 'wing' },
+        { x: -26, y: 0, role: 'rear' },
         { x: 2, y: -24, role: 'jack' },
         { x: 2, y: 24, role: 'jack' },
         { x: 0, y: side * 36, role: 'lollipop' }
@@ -269,7 +205,7 @@ function drawSC(x, y, a) {
   g.save();
   g.translate(x, y);
   g.rotate(a);
-  const s = 0.70;
+  const s = 0.80;
   g.scale(s, s);
   // Tyres
   g.fillStyle = '#111';

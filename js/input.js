@@ -16,7 +16,7 @@ addEventListener('keydown', e => {
     if (e.key == 'f' && R.me.drsAvail) R.me.drs = !R.me.drs;
     if ((e.key == 'l' || e.key == 'L') && R.me && R.mode !== 'race') {
       if (R.me.garage || (R.me.inPit && R.me.pitStopped)) keys.lapBoard = 1;
-      else eng('Engineer: ' + (R.me.engTip || 'Box for a full debrief and lap list.'));
+      else eng(et('pre') + (R.me.engTip || et('boxDebrief')));
     }
     if (e.key == 'e') keys.ers = 1;
     if ('12345'.includes(e.key) && e.key) {

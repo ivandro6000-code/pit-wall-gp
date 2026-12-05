@@ -60,7 +60,17 @@ function tyreImpact(x, y, nx, ny, vo) {
 let TYRE_S = new Int8Array(0), TYRE_PTS = []; // tyre barrier side per sample + drawn stacks
 // Barrier layout – one set of numbers shared by drawing, tyre stacks and collision.
 // All distances are measured outwards from the track EDGE (W/2).
-const CAR_HW = 7, TYRE_R = 5.2;     // car half-width, tyre stack radius
+// REAL SCALE: an F1 car is 5.5 m long x 2.0 m wide; a circuit is ~13 m wide (street tracks ~10.5 m).
+// W = 100 units  ->  ~7.6 units per metre  ->  car = 41.8 x 15.2 units (was ~35 x 19, i.e. too stubby).
+const UM = 7.6;                      // units per metre
+const CAR_LEN = 5.5 * UM, CAR_WID = 2.0 * UM;
+const CAR_HW = CAR_WID / 2, TYRE_R = 5.2;   // car half-width, tyre stack radius
+// Steering geometry (bicycle model): the front wheels turn, the car yaws at v / wheelbase * tan(steer),
+// so it does NOT spin on the spot – no forward speed, no rotation. WB_EFF is a little shorter than the real
+// 3.5 m wheelbase because the circuits' corner radii are tighter than real ones at this scale.
+const WB_EFF = 2.1 * UM;
+const steerLock = v => 0.85 / (1 + Math.abs(v) / 130) + 0.06;   // rad: big lock when slow, small at speed (like a real F1 car)
+let RLINE = new Float32Array(0);     // AI racing line: lateral offset per track sample
 let WALL_IN = 46, WALL_OUT = 52;    // visible wall: inner / outer face
 let TYRE_ROWS = [41, 32];           // tyre stack row centres (against the wall)
 let RUN_IN = 4, RUN_OUT = 46;       // gravel / tarmac run-off band

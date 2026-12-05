@@ -39,8 +39,8 @@ function setup(ci, laps, tm, slot, ty0, mode) {
       col: TM[t][1],
       team: t,
       skill: sk, q: sk + (Math.random() - 0.5) * 0.004, me,
-      atk: me ? .8 : Math.max(.3, Math.min(1, tr[1] + (Math.random() - .5) * .08)),
-      def: me ? .8 : Math.max(.3, Math.min(1, tr[2] + (Math.random() - .5) * .08)),
+      atk: me ? .8 : Math.max(.3, Math.min(1, (tr[1] + (Math.random() - .5) * .08) * DIFFS[AI_DIFF].agg)),
+      def: me ? .8 : Math.max(.3, Math.min(1, (tr[2] + (Math.random() - .5) * .08) * DIFFS[AI_DIFF].agg)),
       brk: me ? 0 : Math.max(-1, Math.min(1, (tr[3] || 0) + (Math.random() - .5) * .12)),
       cons: me ? 1 : Math.max(.3, Math.min(1, (tr[4] == null ? .8 : tr[4]) + (Math.random() - .5) * .06)),
       lapF: 1,
@@ -49,6 +49,16 @@ function setup(ci, laps, tm, slot, ty0, mode) {
       v: 0, w: 0, t: me ? ty0 : aiTyre, tyreT: TWIN[me ? ty0 : aiTyre][0] + 5,
       dmg: 0, best: 0, last: 0, ls: 0, lapN: 0,
       hold: 0, pit: 0, lp: -1, off: 0, lane: 0, tOff: 0, pl: 0
+    });
+  }
+
+  // Car numbers: the player's choice (1–99); an AI driver with the same number gets the player's default seat number
+  {
+    const seat = NUMS[DRIVERS[tm * 2 + 1][0]];
+    const mine = weekend.num >= 1 && weekend.num <= 99 ? weekend.num : seat;
+    cars.forEach(c => {
+      if (c.me) c.num = mine;
+      else { c.num = NUMS[c.code]; if (c.num === mine) c.num = seat; }
     });
   }
 
@@ -78,7 +88,7 @@ function setup(ci, laps, tm, slot, ty0, mode) {
   GRID_SLOTS = [];
   g2.forEach((c, k) => {
     if (isRace) {
-      const gridD = -(k + 1) * 32;
+      const gridD = -(k + 1) * 40;
       c.D = gridD - L;
       c.lane = c.off = k % 2 ? 24 : -24;
       c.gridPos = k + 1; // 1 = pole
@@ -132,9 +142,7 @@ function setup(ci, laps, tm, slot, ty0, mode) {
     const p = pitAt(me.pitT);
     me.x = p[0]; me.y = p[1]; me.a = p[2];
     me.D = 0; me.v = 0; me.vx = 0; me.vy = 0;
-    me.engTip = mode === 'quali'
-      ? 'Softs when dry. One clean flying lap. Traffic costs tenths.'
-      : 'Build tyre temp on the out-lap. Try Soft and Medium, compare wear.';
+    me.engTip = mode === 'quali' ? et('tipQuali') : et('tipPractice');
   } else {
     // Keep grid distance (negative = behind the line) — don't rebuild D from lapN yet
     me.pi = Math.floor(((me.D % L + L) % L) / step) % N;
@@ -175,12 +183,8 @@ function setup(ci, laps, tm, slot, ty0, mode) {
   };
 
   $('#wxInd').textContent = weather.icon + ' ' + weatherName(wxIdx);
-  const intro = mode === 'practice'
-    ? 'Practice – in the garage. ↑ to leave, L for lap times & engineer feedback. Box anytime to debrief.'
-    : mode === 'quali'
-      ? 'Qualifying – garage. ↑ when ready for a flyer. Softs when dry. L = debrief & lap list.'
-      : 'Formation lap – warm the tyres, then line up for the start.';
-  setTimeout(() => eng('Engineer: ' + intro + ' Weather: ' + weather.n + '.'), 600);
+  const intro = mode === 'practice' ? et('introPractice') : mode === 'quali' ? et('introQuali') : et('introRace');
+  setTimeout(() => eng(et('pre') + intro + et('wx', weatherName(wxIdx))), 600);
   lastDrs = false;
   Audio.init();
   Audio.resume();
@@ -204,12 +208,12 @@ function enterPit() {
   // Priority: stop-go must stop at YOUR team box; drive-through skips the box
   if (m.sgPen > 0) {
     tlNote('STOP-GO – stop at ' + TM[m.team][0] + ' box. Crew cannot work for 10s.');
-    eng('Engineer: Stop-go at our box. 10 seconds, no tyres, no wing.');
+    engSay('sgBox');
   } else if (m.dtPen > 0) {
     m.servingDT = true;
     m.pitDone = true; // do not stop – pure drive-through
     tlNote('DRIVE-THROUGH – pit lane limit, do not stop, exit.');
-    eng('Engineer: Drive-through. Stay off the limiter only in the lane, no stop.');
+    engSay('dtGo');
   }
   Audio.sfx('pit');
 }
@@ -225,7 +229,7 @@ function exitPit() {
     m.servingDT = false;
     if (m.dtPen <= 0 && m.sgPen <= 0) m.dtBy = 0;
     tlNote('DRIVE-THROUGH SERVED' + (m.dtPen || m.sgPen ? ' – more penalties pending' : ''));
-    eng('Engineer: Drive-through served. Push when clear.');
+    engSay('dtServed');
   }
   m.servingSG = false;
   const [ex, ey, ea] = at(PN * step, PS * (W / 2 + 6));
@@ -239,16 +243,17 @@ const tlNote = s => { R.note = s; R.noteT = 4; };
 function speakEng(s) {
   try {
     if (!window.speechSynthesis) return;
-    const text = String(s || '').replace(/^Engineer:\s*/i, '').trim();
+    const text = String(s || '').replace(/^[^:：]{2,24}[:：]\s*/, '').trim();   // drop the "Engineer:" prefix in any language
     if (!text) return;
+    const LC = { en: 'en', pt: 'pt', es: 'es', fr: 'fr', it: 'it', ru: 'ru' }[currentLanguage] || 'en';
     const u = new SpeechSynthesisUtterance(text);
+    u.lang = LC;
     u.rate = 1.08;
     u.pitch = 0.92;
     u.volume = 1;
     const voices = speechSynthesis.getVoices() || [];
-    const v = voices.find(x => /en(-|_)?(GB|US)/i.test(x.lang) && /male|daniel|george|google uk|microsoft david|alex/i.test(x.name))
-           || voices.find(x => /^en/i.test(x.lang) && /male/i.test(x.name))
-           || voices.find(x => /^en/i.test(x.lang));
+    const inLang = voices.filter(x => (x.lang || '').toLowerCase().startsWith(LC));
+    const v = inLang.find(x => /male|daniel|george|google|microsoft|alex|thomas|luca|pablo|jorge|joao|ivan|pavel/i.test(x.name)) || inLang[0];
     if (v) u.voice = v;
     speechSynthesis.cancel();
     speechSynthesis.speak(u);
@@ -332,7 +337,7 @@ function setWeather(idx, why) {
   if (el) el.textContent = R.weather.icon + ' ' + weatherName(R.wxIdx);
   if (prev === R.wxIdx) return;
   const names = [0, 1, 2].map(weatherName);
-  eng('Race control / weather: ' + names[prev] + ' → ' + names[R.wxIdx] + (why ? ' – ' + why : ''));
+  eng(et('rc') + names[prev] + ' → ' + names[R.wxIdx] + (why ? ' – ' + why : ''));
   // AI reacts: box for wet tyres if rain hits, or risk slicks if it dries
   for (const c of R.cars) {
     if (c.me || c.dnf || c.fin) continue;
@@ -380,24 +385,24 @@ function updateWeather(dt) {
 }
 
 function engFeedback(m, entry) {
-  if (!entry) return 'Box when you want a debrief. Press L in the garage for lap times.';
-  if (entry.bad) return 'Lap deleted – track limits. Stay inside the white line next time.';
+  if (!entry) return et('fbNone');
+  if (entry.bad) return et('fbDeleted');
   const best = m.best || entry.t;
   const delta = entry.t - best;
-  const tyre = TYR[entry.tyre] ? TYR[entry.tyre].n : '?';
+  const tyre = TYR[entry.tyre] ? tyreName(entry.tyre) : '?';
   const secs = entry.sec || [0, 0, 0];
   let tip = '';
-  if (delta < 0.002) tip = 'Personal best! ' + fmt(entry.t) + ' on ' + tyre + '.';
-  else if (delta < 0.15) tip = 'Close – ' + fmt(entry.t) + ' (+' + delta.toFixed(3) + 's). Small gains left.';
-  else if (delta < 0.4) tip = fmt(entry.t) + ' (+' + delta.toFixed(2) + 's to PB). Check mid-corner speed.';
-  else tip = fmt(entry.t) + ' is +' + delta.toFixed(2) + 's off. Traffic or cold tyres?';
+  if (delta < 0.002) tip = et('fbPB', fmt(entry.t), tyre);
+  else if (delta < 0.15) tip = et('fbClose', fmt(entry.t), delta.toFixed(3));
+  else if (delta < 0.4) tip = et('fbMid', fmt(entry.t), delta.toFixed(2));
+  else tip = et('fbOff', fmt(entry.t), delta.toFixed(2));
   if (secs[0] && secs[1] && secs[2] && R.bestS) {
     const slow = [0, 1, 2].map(i => ({ i, d: secs[i] - (R.bestS[i] || secs[i]) })).sort((a, b) => b.d - a.d)[0];
-    if (slow && slow.d > 0.08) tip += ' Sector ' + (slow.i + 1) + ' costs most.';
+    if (slow && slow.d > 0.08) tip += et('fbSector', slow.i + 1);
   }
-  if (R.mode === 'quali' && R.wxIdx === 0 && entry.tyre > 0) tip += ' Softs are usually faster in quali.';
-  if (R.wxIdx >= 1 && entry.tyre < 3) tip += ' Track is wet – inters or wets next time.';
-  if (R.wxIdx === 0 && entry.tyre >= 3) tip += ' Slicks will be quicker now it’s dry.';
+  if (R.mode === 'quali' && R.wxIdx === 0 && entry.tyre > 0) tip += et('fbSoft');
+  if (R.wxIdx >= 1 && entry.tyre < 3) tip += et('fbWet');
+  if (R.wxIdx === 0 && entry.tyre >= 3) tip += et('fbDry');
   return tip;
 }
 
@@ -413,54 +418,55 @@ function engineerTick(dt) {
 
   // Priority call-outs (race engineer style)
   if (R.scPhase === 'yellow' || R.flag === 1)
-    msg = 'Yellow flags – lift, no overtaking. Safety car is being prepared.';
+    msg = et('yellow');
   else if (R.scPhase === 'track' || R.sc)
-    msg = 'Safety car – stay in formation, gap to the car ahead, tyres will cool.';
+    msg = et('sc');
   else if (R.flag === 4)
-    msg = 'Red flag – slow down and head for the pit lane.';
+    msg = et('red');
   else if (m.punc)
-    msg = 'Puncture confirmed – box this lap, box box!';
+    msg = et('punc');
   else if (sl > 0.4)
     msg = R.wxIdx === 2
-      ? 'Standing water – these slicks are dangerous. Box for full wets.'
-      : 'Track is wet – inters or wets. You’re sliding, box when you can.';
+      ? et('wetHeavy')
+      : et('wetLight');
   else if (R.wxIdx === 0 && TYR[m.t].wet && m.w < 50)
-    msg = 'Track is dry – wet tyres will overheat. Box for slicks.';
+    msg = et('dryWetTyre');
   else if (m.dz && m.dz[0] > 60)
-    msg = 'Front wing damage – understeer. We can fit a new wing on the next stop.';
+    msg = et('fwDmg');
   else if (m.w > 82)
-    msg = 'Tyres are done – cliff is coming. Box for a fresh set.';
+    msg = et('tyreDone');
   else if (m.w > 68 && left > 2)
-    msg = 'Tyre wear around ' + Math.round(m.w) + '% – plan a stop in the next couple of laps.';
+    msg = et('tyreWear', Math.round(m.w));
   else if (m.tyreT > TWIN[m.t][1] + 5)
-    msg = 'Tyres are overheating – short-shift, reduce mid-corner load.';
+    msg = et('tyreHot');
   else if (m.tyreT < TWIN[m.t][0] - 10 && R.t > 8)
-    msg = 'Tyres still cold – give them a couple of corners, don’t push yet.';
+    msg = et('tyreCold');
   else if (m.dmg > 55)
-    msg = 'Car damage building – avoid kerbs and contact if you can.';
+    msg = et('dmg');
   else if (m.sgPen > 0)
-    msg = 'Stop-go pending – stop 10s at our garage. Crew cannot touch the car.';
+    msg = et('sgPend');
   else if (m.dtPen > 0)
-    msg = 'Drive-through pending – enter the pits and go straight through, no stop.';
+    msg = et('dtPend');
   else if (m.timePen > 0)
-    msg = '+' + m.timePen + 's pending – next stop: crew waits that long first, or it adds at the finish.';
+    msg = et('tpPend', m.timePen);
   else if (m.tl >= 2)
-    msg = 'Track limits warnings – next breach is a +5s time penalty.';
+    msg = et('tlWarn');
   else if (left === 2)
-    msg = 'Two laps to go – bring it home, manage the tyres.';
+    msg = et('twoLaps');
   else if (left === 1)
-    msg = 'Last lap – push if you have the tyres, otherwise safe mode.';
+    msg = et('lastLap');
   else if (m.ers < 20 && !R.sc)
-    msg = 'ERS low – harvest on the straights, save a hit for the exit.';
+    msg = et('ersLow');
   else if (R.t > 15 && Math.random() < 0.4) {
     const gap = m.rk > 0 ? R.o[m.rk - 1].D - m.D : 0;
-    if (m.rk === 0) msg = 'You’re leading – keep it clean, consistent pace.';
-    else if (gap > 0 && gap < 80) msg = 'Car ahead is within DRS range soon – stay close.';
-    else msg = 'P' + (m.rk + 1) + ' – pace is fine. Looking at weather and tyre life.';
+    if (Math.random() < 0.3) msg = engJoke();                       // the engineer likes a joke now and then
+    else if (m.rk === 0) msg = et('leading');
+    else if (gap > 0 && gap < 80) msg = et('drsClose');
+    else msg = et('pPos', m.rk + 1);
   }
 
   if (msg) {
-    eng('Engineer: ' + msg);
+    eng(et('pre') + msg);
     R.engCD = 12 + Math.random() * 10;
   } else {
     R.engCD = 4;
@@ -583,7 +589,7 @@ function issueTimePen(m, sec, reason) {
   m.timePen = (m.timePen || 0) + sec;
   const who = m.me ? 'YOU' : (m.code || 'AI');
   tlNote('+' + sec + 's → ' + who + ' – ' + reason);
-  if (m.me) eng('Engineer: +' + sec + 's. At the next stop the crew waits that long before touching the car.');
+  if (m.me) engSay('timePenSet', sec);
   Audio.sfx('collision');
 }
 // Drive-through: enter pit lane, do not stop, exit (FIA-style)
@@ -593,7 +599,7 @@ function issueDT(m, reason) {
   if (m.me) R.pitReq = 1;
   const who = m.me ? 'YOU' : (m.code || 'AI');
   tlNote('DRIVE-THROUGH → ' + who + ' – ' + reason);
-  if (m.me) eng('Engineer: Drive-through. Enter the pits, do not stop, exit the lane.');
+  if (m.me) engSay('dtSet');
   // AI serves DT by pitting soon
   if (!m.me) m.pl = Math.floor(Math.max(0, m.D) / L) + 1;
   Audio.sfx('collision');
@@ -605,7 +611,7 @@ function issueSG(m, reason) {
   if (m.me) R.pitReq = 1;
   const who = m.me ? 'YOU' : (m.code || 'AI');
   tlNote('STOP-GO 10s → ' + who + ' – ' + reason);
-  if (m.me) eng('Engineer: 10s stop-go at our garage. Hold 10s – crew must not touch the car.');
+  if (m.me) engSay('sgSet');
   if (!m.me) { m.pl = Math.floor(Math.max(0, m.D) / L) + 1; m.sgAI = 10; }
   Audio.sfx('collision');
 }

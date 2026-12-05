@@ -504,7 +504,7 @@ function upd(dt) {
       }
       const dmgMul = 1 - 0.004 * (c.dmg || 0);
       let t = V[i] * c.skill * TYR[c.t].p * tfc(c.w, c.t) * tyreGrip(c.tyreT || 90, c.t) * R.weather.grip * dmgMul;
-      t *= R.adapt;   // pace matching (ai.js): AI runs at the player's level
+      t *= R.adapt * DIFFS[AI_DIFF].pace;   // pace matching (ai.js) x chosen AI difficulty
       t *= c.lapF || 1;   // lap-to-lap consistency (personality)
       // Personality: braking point. 'shed' = how much speed still has to be lost over the next few samples.
       // Brave drivers (brk>0) carry extra speed into the braking zone, scared ones (brk<0) lift much earlier.
@@ -532,6 +532,17 @@ function upd(dt) {
         if (R.t - R.skT > .04) { R.skT = R.t; R.skids.push([c.x, c.y, c.a]); if (R.skids.length > 700) R.skids.shift(); }
         if (c.spin <= 0) c.sa = 0;
       } else if (sl && !c.pit && c.v > 150 && V[i] < 300 && Math.random() < sl * .02 * dt) { c.spin = 1.6; c.sa = 0; }
+      if (!(c.spin > 0)) {   // rain: occasional aquaplaning drift (brief speed loss, nose wobbles, car slides wide)
+        if (R.wxIdx >= 1 && !c.pit && c.v > 140 && !(c.drift > 0) && !(R.sc || R.scPhase) &&
+            Math.random() < R.wxIdx * 0.012 * (1 + 3 * sl) * (1 - 0.6 * (c.cons == null ? 0.8 : c.cons)) * dt) {
+          c.drift = 1.2; c.driftDir = Math.random() < 0.5 ? -1 : 1;
+        }
+        if (c.drift > 0) {
+          c.drift -= dt; t *= 0.9;
+          c.sa = c.driftDir * 0.32 * Math.sin(Math.PI * Math.max(0, c.drift) / 1.2);
+          c.off = Math.max(-W / 2 - 4, Math.min(W / 2 + 4, c.off + c.driftDir * 16 * dt));
+        } else c.sa = 0;
+      }
       if (R.flag === 4) {
         t = 0; // red flag – stop
       } else if (R.scPhase === 'vsc') {
@@ -563,6 +574,7 @@ function upd(dt) {
         c.off = pOff(j);
         if (c.pit == 2 && j >= PN - 10) c.pit = 0;
       } else {
+        c.lane = RLINE[i] * (0.7 + 0.3 * (c.cons == null ? .8 : c.cons));   // follow the racing line
         c.tOff = noPass ? c.lane * 0.5 : c.lane;
         // Racecraft: attack / defend / slipstream / DRS (js/ai.js) – replaces the old
         // 'trail the car ahead at 96 % speed' rule that stopped AI cars from ever overtaking.
@@ -588,7 +600,14 @@ function upd(dt) {
           }
         }
         // Faster lateral movement so separation and attack/defence feel responsive
-        c.off += Math.max(-95 * dt, Math.min(95 * dt, c.tOff - c.off));
+        // Smooth lateral motion: the car eases toward the target line with a limited sideways acceleration,
+        // so a defensive move is one fluid arc (steer in, ease out) instead of a snap.
+        const latMax = Math.min(80, Math.max(12, c.v * 0.26));          // can't go sideways faster than it rolls forward
+        const err = c.tOff - c.off, ACC = 105;
+        const lim = Math.min(latMax, Math.sqrt(2 * ACC * Math.abs(err)) + 1);   // brake the sideways speed before arriving
+        const want = Math.max(-lim, Math.min(lim, err * 2.6));
+        c.latV = (c.latV || 0) + Math.max(-ACC * dt, Math.min(ACC * dt, want - (c.latV || 0)));
+        c.off += c.latV * dt;
       }
 
       const prevV = c.v;
@@ -626,7 +645,20 @@ function upd(dt) {
         heatTyre(c, dt, c.v, cornerLoad * 90, braking, c.v > 80, !!c.pit);
       }
       [c.x, c.y, c.a] = at(c.D, c.off);
+      {   // nose points along the actual path (tangent + sideways drift), not just along the track
+        const want = c.pit || !(c.v > 20) ? 0 : Math.atan2(c.latV || 0, c.v);
+        c.hd = (c.hd || 0) + (want - (c.hd || 0)) * Math.min(1, dt * 7);
+        c.offPrev = c.off;
+        c.a += c.hd;
+      }
       c.a += c.sa || 0;
+      {   // front-wheel angle for drawing: from the car's actual yaw rate
+        let da = c.a - (c.pa == null ? c.a : c.pa);
+        da = Math.atan2(Math.sin(da), Math.cos(da));
+        const st2 = c.spin > 0 ? 0 : Math.atan(WB_EFF * (da / Math.max(dt, 1e-3)) / Math.max(c.v, 40));
+        c.steer = (c.steer || 0) + (Math.max(-0.5, Math.min(0.5, st2)) - (c.steer || 0)) * Math.min(1, dt * 12);
+        c.pa = c.a;
+      }
       if (R.mode === 'race' && !c.fin && c.D >= R.laps * L) {
         if (c.timePen > 0) {
           c.pen = (c.pen || 0) + c.timePen;
@@ -657,9 +689,9 @@ function upd(dt) {
           const absOff = Math.abs(dOff);
 
           // Too close longitudinally and not far enough apart laterally
-          if (dD < 32 && absOff < 20) {
+          if (dD < CAR_LEN * 0.95 && absOff < CAR_WID * 1.3) {
             // 1) Lateral push – stronger when almost on top of each other
-            const need = 18 - absOff;
+            const need = CAR_WID * 1.15 - absOff;
             if (need > 0) {
               const dir = dOff >= 0 ? 1 : -1;
               // Prefer pushing the trailing car (b) more so the leader keeps its line
@@ -670,20 +702,20 @@ function upd(dt) {
             }
 
             // 2) Longitudinal: slow the car behind when overlapping
-            if (dD < 16 && absOff < 14) {
+            if (dD < CAR_LEN * 0.5 && absOff < CAR_WID * 0.9) {
               b.v = Math.min(b.v, a.v * 0.92 + dD * 0.8);
             }
-            if (dD < 9 && absOff < 11) {
-              // Force a small gap along the track
-              b.D = a.D - 9;
+            if (dD < CAR_LEN * 0.8 && absOff < CAR_WID * 0.8) {
+              // Force a small gap along the track (nose-to-tail ≈ 0.2 car length)
+              b.D = a.D - CAR_LEN * 0.8;
               b.v = Math.min(b.v, a.v * 0.88);
             }
           }
 
           // Real heavy overlap → light damage (only occasionally so packs don't explode)
-          if (dD < 8 && absOff < 7 && R.t - (b.hitT || 0) > 0.8) {
-            const hit = (8 - dD) + (7 - absOff);
-            if (hit > 5) {
+          if (dD < CAR_LEN * 0.4 && absOff < CAR_WID * 0.5 && R.t - (b.hitT || 0) > 0.8) {
+            const hit = (CAR_LEN * 0.4 - dD) + (CAR_WID * 0.5 - absOff);
+            if (hit > 8) {
               a.dmg = Math.min(100, (a.dmg || 0) + 0.9);
               b.dmg = Math.min(100, (b.dmg || 0) + 1.4);
               b.hitT = a.hitT = R.t;

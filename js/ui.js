@@ -89,7 +89,7 @@ function tsSkipFormation() {
     // Put every car on its grid slot, exactly where the formation lap would have left it.
     // (Cars start a lap behind the grid; without this the AI stayed a full lap back and the
     // player was "a lap ahead" the moment the lights went out.)
-    c.D = -c.gridPos * 32;
+    c.D = -c.gridPos * 40;
     c.v = 0; c.vx = 0; c.vy = 0;
     c.off = c.formationBaseOff;
     c.formed = true;
@@ -105,7 +105,7 @@ function tsSkipFormation() {
 
 function menu() {
   const formState = currentUiScreen === 'menu' && $('#sc')
-    ? { ci: +$('#sc').value, laps: $('#sl').value, tm: +$('#st').value, slot: +$('#sg').value }
+    ? { ci: +$('#sc').value, laps: $('#sl').value, tm: +$('#st').value, slot: +$('#sg').value, num: +$('#sn').value, diff: +$('#sd').value }
     : null;
   currentUiScreen = 'menu';
   Audio.stopEngine();
@@ -114,6 +114,7 @@ function menu() {
   const tm = formState ? formState.tm : weekend.tm;
   const laps = formState ? formState.laps : (weekend.laps || 5);
   const slot = formState ? formState.slot : 9;
+  if (formState) { weekend.num = formState.num | 0; AI_DIFF = formState.diff; }
   const gridNote = weekend.grid
     ? `<p class=m>${tr('lastGrid')}</p>`
     : '';
@@ -125,6 +126,8 @@ function menu() {
     <label>${tr('laps')}<input id=sl type=number min=1 max=200 value=${laps}></label>
     <label>${tr('team')}<select id=st>${TM.map((t, i) => `<option value=${i}${i === tm ? ' selected' : ''}>${t[0]}</option>`).join('')}</select></label>
     <label>${tr('grid')}<select id=sg><option value=0${slot === 0 ? ' selected' : ''}>${tr('pole')}<option value=9${slot === 9 ? ' selected' : ''}>P10<option value=19${slot === 19 ? ' selected' : ''}>P20</select></label>
+    <label>${tr('playerNumber')}<input id=sn type=number min=1 max=99 value=${weekend.num || NUMS[DRIVERS[tm * 2 + 1][0]]}></label>
+    <label>${tr('difficulty')}<select id=sd>${DIFFS.map((d, i) => `<option value=${i}${i === AI_DIFF ? ' selected' : ''}>${tr(d.k)}</option>`).join('')}</select></label>
     <button class=go id=fp>${tr('practiceTime')}</button>
     <button class=go id=qu style="background:#335">${tr('qualifyingTime')}</button>
     <button class=go id=gb style="background:#070">${tr('race')}</button>
@@ -134,6 +137,10 @@ function menu() {
     Audio.init();
     Audio.resume();
     const v = id => +$('#' + id).value;
+    AI_DIFF = Math.max(0, Math.min(DIFFS.length - 1, v('sd') | 0));
+    localStorage.setItem('pitwall-ai-diff', AI_DIFF);
+    { const n = Math.max(1, Math.min(99, v('sn') | 0)), seat = NUMS[DRIVERS[v('st') * 2 + 1][0]]; weekend.num = n === seat ? 0 : n; }
+    localStorage.setItem('pitwall-number', weekend.num);
     weekend.ci = v('sc'); weekend.tm = v('st'); weekend.laps = Math.max(1, Math.min(200, v('sl') | 0 || 5));
     if (mode !== 'race') weekend.grid = null; // new FP/quali clears old grid for this run only if starting FP; actually keep grid if going race
     ov.style.display = 'none';
