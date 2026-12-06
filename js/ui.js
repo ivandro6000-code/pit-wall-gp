@@ -132,7 +132,7 @@ function menu() {
     <button class=go id=qu style="background:#335">${tr('qualifyingTime')}</button>
     <button class=go id=gb style="background:#070">${tr('race')}</button>
     <p class=m><b>${tr('weekend')}</b> ${tr('weekendHelp')}<br>
-    <b>${tr('drive')}</b> ${tr('driveHelp')}</p>`;
+    <b>${tr('drive')}</b> <span id=driveHelp>${tr('driveHelp')}</span></p>`;
   const start = mode => {
     Audio.init();
     Audio.resume();
@@ -170,6 +170,9 @@ function renderSettings() {
   $('#settingsDifficulty').value = currentUiScreen === 'menu' && menuDifficulty
     ? menuDifficulty.value
     : AI_DIFF;
+  $('#automaticThrottleLabel').textContent = tr('automaticThrottle');
+  $('#automaticThrottleHelp').textContent = tr('automaticThrottleHelp');
+  $('#automaticThrottle').checked = AUTO_THROTTLE;
   $('#racingLineLabel').textContent = tr('racingLine');
   $('#racingLineHelp').textContent = tr('racingLineHelp');
   $('#racingLineSelect').innerHTML =
@@ -207,6 +210,13 @@ $('#settingsDifficulty').onchange = event => {
   localStorage.setItem('pitwall-ai-diff', String(AI_DIFF));
   const menuDifficulty = $('#sd');
   if (menuDifficulty) menuDifficulty.value = String(AI_DIFF);
+};
+$('#automaticThrottle').onchange = event => {
+  AUTO_THROTTLE = event.currentTarget.checked;
+  localStorage.setItem('pitwall-auto-throttle', String(AUTO_THROTTLE));
+  updateDriveHints();
+  const driveHelp = $('#driveHelp');
+  if (driveHelp) driveHelp.textContent = tr('driveHelp');
 };
 $('#racingLineSelect').onchange = event => {
   const mode = event.target.value === 'corners' || event.target.value === 'full' ? event.target.value : 'off';

@@ -1,6 +1,5 @@
-/* Drift-style player controls with auto-throttle on desktop and manual pedals on touch devices. */
+/* Drift-style player controls with optional automatic throttle. */
 const standardDrive = drive;
-const manualTouchPedals = matchMedia('(pointer: coarse)').matches;
 
 drive = function driftDrive(dt) {
   const car = R && R.me;
@@ -8,8 +7,7 @@ drive = function driftDrive(dt) {
     return standardDrive(dt);
   }
 
-  // Keep the original desktop auto-throttle, but let touch players control both pedals.
-  if (!manualTouchPedals && !keys.down) keys.up = 1;
+  if (AUTO_THROTTLE) keys.up = keys.down ? 0 : 1;
 
   standardDrive(dt);
 
@@ -40,21 +38,28 @@ drive = function driftDrive(dt) {
   }
 };
 
-const driveHints = manualTouchPedals ? {
-  en: 'GAS to accelerate · BRAKE to slow down · ←→/AD steer and drift · P pit · 1–5 tyres · F DRS · E ERS.',
-  pt: 'GAS acelera · BRAKE trava · ←→/AD virar e derrapar · P box · 1–5 pneus · F DRS · E ERS.',
-  es: 'GAS acelera · BRAKE frena · ←→/AD gira y derrapa · P boxes · 1–5 neumáticos · F DRS · E ERS.',
-  fr: 'GAS accélère · BRAKE freine · ←→/AD tourne et dérape · P stands · 1–5 pneus · F DRS · E ERS.',
-  it: 'GAS accelera · BRAKE frena · ←→/AD sterza e derapa · P pit · 1–5 gomme · F DRS · E ERS.',
-  ru: 'GAS газ · BRAKE тормоз · ←→/AD поворот и дрифт · P пит-стоп · 1–5 шин · F DRS · E ERS.'
-} : {
-  en: 'Auto-throttle · ←→/AD steer and drift · P pit · 1–5 tyres · F DRS · E ERS.',
-  pt: 'Aceleração automática · ←→/AD virar e derrapar · P box · 1–5 pneus · F DRS · E ERS.',
-  es: 'Aceleración automática · ←→/AD girar y derrapar · P boxes · 1–5 neumáticos · F DRS · E ERS.',
-  fr: 'Accélération automatique · ←→/AD tourner et déraper · P stands · 1–5 pneus · F DRS · E ERS.',
-  it: 'Accelerazione automatica · ←→/AD sterza e derapa · P pit · 1–5 gomme · F DRS · E ERS.',
-  ru: 'Автоматический разгон · ←→/AD поворот и дрифт · P пит-стоп · 1–5 шин · F DRS · E ERS.'
+const driveHints = {
+  automatic: {
+    en: 'Auto-throttle · ←→/AD steer and drift · P pit · 1–5 tyres · F DRS · E ERS.',
+    pt: 'Aceleração automática · ←→/AD virar e derrapar · P box · 1–5 pneus · F DRS · E ERS.',
+    es: 'Aceleración automática · ←→/AD girar y derrapar · P boxes · 1–5 neumáticos · F DRS · E ERS.',
+    fr: 'Accélération automatique · ←→/AD tourner et déraper · P stands · 1–5 pneus · F DRS · E ERS.',
+    it: 'Accelerazione automatica · ←→/AD sterza e derapa · P pit · 1–5 gomme · F DRS · E ERS.',
+    ru: 'Автоматический разгон · ←→/AD поворот и дрифт · P пит-стоп · 1–5 шин · F DRS · E ERS.'
+  },
+  manual: {
+    en: 'GAS/↑/W accelerate · BRAKE/↓/S brake · ←→/AD steer and drift · P pit · 1–5 tyres · F DRS · E ERS.',
+    pt: 'GAS/↑/W acelera · BRAKE/↓/S freia · ←→/AD virar e derrapar · P box · 1–5 pneus · F DRS · E ERS.',
+    es: 'GAS/↑/W acelera · BRAKE/↓/S frena · ←→/AD gira y derrapa · P boxes · 1–5 neumáticos · F DRS · E ERS.',
+    fr: 'GAS/↑/W accélère · BRAKE/↓/S freine · ←→/AD tourne et dérape · P stands · 1–5 pneus · F DRS · E ERS.',
+    it: 'GAS/↑/W accelera · BRAKE/↓/S frena · ←→/AD sterza e derapa · P pit · 1–5 gomme · F DRS · E ERS.',
+    ru: 'GAS/↑/W газ · BRAKE/↓/S тормоз · ←→/AD поворот и дрифт · P пит-стоп · 1–5 шин · F DRS · E ERS.'
+  }
 };
-for (const [language, hint] of Object.entries(driveHints)) {
-  if (I18N[language]) I18N[language].driveHelp = hint;
+function updateDriveHints() {
+  const hints = AUTO_THROTTLE ? driveHints.automatic : driveHints.manual;
+  for (const [language, hint] of Object.entries(hints)) {
+    if (I18N[language]) I18N[language].driveHelp = hint;
+  }
 }
+updateDriveHints();

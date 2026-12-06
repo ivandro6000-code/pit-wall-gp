@@ -10,6 +10,8 @@ const LANGUAGES = [
 const I18N = {
   en: {
     settings: 'Settings', language: 'Language', close: 'Close',
+    automaticThrottle: 'Automatic throttle',
+    automaticThrottleHelp: 'When on, the car accelerates automatically unless braking. Turn off to control throttle with GAS / ↑ / W.',
     racingLine: 'Racing line',
     racingLineHelp: 'Green full · yellow slow · red brake',
     racingLineOff: 'Off',
@@ -47,6 +49,8 @@ const I18N = {
   },
   pt: {
     settings: 'Configurações', language: 'Idioma', close: 'Fechar',
+    automaticThrottle: 'Aceleração automática',
+    automaticThrottleHelp: 'Quando ativada, o carro acelera sozinho, exceto ao frear. Desative para controlar o acelerador com GAS / ↑ / W.',
     racingLine: 'Linha de corrida',
     racingLineHelp: 'Verde velocidade · amarelo desacelere · vermelho freie',
     racingLineOff: 'Desligada',
@@ -84,6 +88,8 @@ const I18N = {
   },
   es: {
     settings: 'Ajustes', language: 'Idioma', close: 'Cerrar',
+    automaticThrottle: 'Aceleración automática',
+    automaticThrottleHelp: 'Activada, el coche acelera solo salvo al frenar. Desactívala para controlar el acelerador con GAS / ↑ / W.',
     racingLine: 'Línea de carrera',
     racingLineHelp: 'Verde a fondo · amarillo desacelera · rojo frena',
     racingLineOff: 'Apagada',
@@ -121,6 +127,8 @@ const I18N = {
   },
   fr: {
     settings: 'Paramètres', language: 'Langue', close: 'Fermer',
+    automaticThrottle: 'Accélérateur automatique',
+    automaticThrottleHelp: 'Activé, la voiture accélère seule sauf pendant le freinage. Désactivez-le pour contrôler l’accélérateur avec GAS / ↑ / W.',
     racingLine: 'Ligne de course',
     racingLineHelp: 'Vert plein gaz · jaune ralentir · rouge freiner',
     racingLineOff: 'Désactivée',
@@ -158,6 +166,8 @@ const I18N = {
   },
   it: {
     settings: 'Impostazioni', language: 'Lingua', close: 'Chiudi',
+    automaticThrottle: 'Acceleratore automatico',
+    automaticThrottleHelp: 'Se attivo, l’auto accelera da sola, tranne quando freni. Disattivalo per controllare l’acceleratore con GAS / ↑ / W.',
     racingLine: 'Linea di gara',
     racingLineHelp: 'Verde pieno · giallo rallenta · rosso frena',
     racingLineOff: 'Spenta',
@@ -195,6 +205,8 @@ const I18N = {
   },
   ru: {
     settings: 'Настройки', language: 'Язык', close: 'Закрыть',
+    automaticThrottle: 'Автоматический газ',
+    automaticThrottleHelp: 'Включено: машина разгоняется сама, кроме времени торможения. Выключите, чтобы управлять газом клавишами GAS / ↑ / W.',
     racingLine: 'Гоночная линия',
     racingLineHelp: 'Зелёный газ · жёлтый сброс · красный тормоз',
     racingLineOff: 'Выкл.',

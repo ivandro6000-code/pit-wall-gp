@@ -10,6 +10,10 @@ let RACING_LINE_MODE = (() => {
   return 'off';
 })();
 let SHOW_RACING_LINE = RACING_LINE_MODE !== 'off';
+let AUTO_THROTTLE = (() => {
+  const saved = localStorage.getItem('pitwall-auto-throttle');
+  return saved === null ? !matchMedia('(pointer: coarse)').matches : saved === 'true';
+})();
 const STEERING_SENSITIVITY_MIN = 10, STEERING_SENSITIVITY_MAX = 150;
 let STEERING_SENSITIVITY = (() => {
   const saved = localStorage.getItem('pitwall-steering-sensitivity');
