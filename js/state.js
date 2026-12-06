@@ -69,7 +69,13 @@ const CAR_HW = CAR_WID / 2, TYRE_R = 5.2;   // car half-width, tyre stack radius
 // so it does NOT spin on the spot – no forward speed, no rotation. WB_EFF is a little shorter than the real
 // 3.5 m wheelbase because the circuits' corner radii are tighter than real ones at this scale.
 const WB_EFF = 2.1 * UM;
-const steerLock = v => 0.95 / (1 + Math.abs(v) / 95) + 0.025;   // front-wheel lock falls off more at speed
+// Steering lock in radians. Tune these values to change how much the car turns:
+// low-speed lock is used near a stop; high-speed lock is the limit as speed rises.
+const STEER_LOCK_LOW_SPEED = 0.975;
+const STEER_LOCK_HIGH_SPEED = 0.025;
+const STEER_SPEED_SCALE = 95;
+const steerLock = v => STEER_LOCK_HIGH_SPEED +
+  (STEER_LOCK_LOW_SPEED - STEER_LOCK_HIGH_SPEED) / (1 + Math.abs(v) / STEER_SPEED_SCALE);
 let RLINE = new Float32Array(0);     // AI racing line: lateral offset per track sample
 let WALL_IN = 46, WALL_OUT = 52;    // visible wall: inner / outer face
 let TYRE_ROWS = [41, 32];           // tyre stack row centres (against the wall)
