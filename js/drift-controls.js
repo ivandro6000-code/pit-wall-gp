@@ -14,7 +14,7 @@ drive = function driftDrive(dt) {
   standardDrive(dt);
 
   const speed = Math.hypot(car.vx, car.vy);
-  const steering = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+  const steering = ((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) * steeringSensitivityMultiplier();
   if (speed > 35) {
     const fx = Math.cos(car.a), fy = Math.sin(car.a);
     const nx = -fy, ny = fx;

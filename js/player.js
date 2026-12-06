@@ -185,7 +185,9 @@ function drive(dt) {
   const hotU = m.tyreT > hiT ? Math.min(1, (m.tyreT - hiT) / 25) : 0;
   const zfx = zoneFX(m);
   const dirty = dirtyAir(m); // < 1 when following closely
-  const st = ok && !(m.spinT > 0) ? (k.right ? 1 : 0) - (k.left ? 1 : 0) : 0;
+  const st = ok && !(m.spinT > 0)
+    ? ((k.right ? 1 : 0) - (k.left ? 1 : 0)) * steeringSensitivityMultiplier()
+    : 0;
   // Steering: slower when cold, front-wing damaged, or in dirty air
   // Milder speed falloff so the car still rotates at race pace
   // Steering wheel → front wheel angle (rate limited, self-centres), then bicycle-model yaw
