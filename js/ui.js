@@ -162,6 +162,14 @@ function renderSettings() {
   $('#settingsTitle').textContent = tr('settings');
   $('#languageLabel').textContent = tr('language');
   $('#settingsClose').textContent = tr('close');
+  $('#settingsDifficultyLabel').textContent = tr('difficulty');
+  $('#settingsDifficulty').innerHTML = DIFFS
+    .map((difficulty, index) => `<option value="${index}">${tr(difficulty.k)}</option>`)
+    .join('');
+  const menuDifficulty = $('#sd');
+  $('#settingsDifficulty').value = currentUiScreen === 'menu' && menuDifficulty
+    ? menuDifficulty.value
+    : AI_DIFF;
   $('#racingLineLabel').textContent = tr('racingLine');
   $('#racingLineHelp').textContent = tr('racingLineHelp');
   $('#racingLineSelect').innerHTML =
@@ -192,6 +200,13 @@ $('#languageSelect').onchange = event => {
   setLanguage(event.target.value);
   renderSettings();
   renderLocalizedUi();
+};
+$('#settingsDifficulty').onchange = event => {
+  const value = Number(event.currentTarget.value);
+  AI_DIFF = Math.max(0, Math.min(DIFFS.length - 1, value | 0));
+  localStorage.setItem('pitwall-ai-diff', String(AI_DIFF));
+  const menuDifficulty = $('#sd');
+  if (menuDifficulty) menuDifficulty.value = String(AI_DIFF);
 };
 $('#racingLineSelect').onchange = event => {
   const mode = event.target.value === 'corners' || event.target.value === 'full' ? event.target.value : 'off';
