@@ -169,6 +169,12 @@ function renderSettings() {
     `<option value="corners">${tr('racingLineCorners')}</option>` +
     `<option value="full">${tr('racingLineFull')}</option>`;
   $('#racingLineSelect').value = RACING_LINE_MODE;
+  $('#steeringSensitivityLabel').textContent = tr('steeringSensitivity');
+  $('#steeringSensitivityHelp').textContent = tr('steeringSensitivityHelp');
+  $('#steeringSensitivity').min = STEERING_SENSITIVITY_MIN;
+  $('#steeringSensitivity').max = STEERING_SENSITIVITY_MAX;
+  $('#steeringSensitivity').value = STEERING_SENSITIVITY;
+  $('#steeringSensitivityValue').textContent = `${STEERING_SENSITIVITY}%`;
   $('#languageSelect').innerHTML = LANGUAGES
     .map(language => `<option value="${language.code}">${language.name}</option>`)
     .join('');
@@ -192,4 +198,11 @@ $('#racingLineSelect').onchange = event => {
   RACING_LINE_MODE = mode;
   SHOW_RACING_LINE = mode !== 'off';
   localStorage.setItem('pitwall-racing-line', mode);
+};
+$('#steeringSensitivity').oninput = event => {
+  const value = event.currentTarget.valueAsNumber;
+  if (!Number.isFinite(value)) return;
+  STEERING_SENSITIVITY = Math.max(STEERING_SENSITIVITY_MIN, Math.min(STEERING_SENSITIVITY_MAX, value));
+  $('#steeringSensitivityValue').textContent = `${STEERING_SENSITIVITY}%`;
+  localStorage.setItem('pitwall-steering-sensitivity', String(STEERING_SENSITIVITY));
 };

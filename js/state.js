@@ -10,6 +10,15 @@ let RACING_LINE_MODE = (() => {
   return 'off';
 })();
 let SHOW_RACING_LINE = RACING_LINE_MODE !== 'off';
+const STEERING_SENSITIVITY_MIN = 50, STEERING_SENSITIVITY_MAX = 150;
+let STEERING_SENSITIVITY = (() => {
+  const saved = localStorage.getItem('pitwall-steering-sensitivity');
+  if (saved === null) return 100;
+  const value = Number(saved);
+  return Number.isFinite(value)
+    ? Math.max(STEERING_SENSITIVITY_MIN, Math.min(STEERING_SENSITIVITY_MAX, value))
+    : 100;
+})();
 // Weekend: practice → quali → race (grid from quali if available)
 const weekend = { ci: 0, tm: 0, laps: 5, grid: null, qualiBest: null };
 let DRS_ZONES = [];
@@ -74,8 +83,9 @@ const WB_EFF = 2.1 * UM;
 const STEER_LOCK_LOW_SPEED = 0.975;
 const STEER_LOCK_HIGH_SPEED = 0.025;
 const STEER_SPEED_SCALE = 95;
-const steerLock = v => STEER_LOCK_HIGH_SPEED +
-  (STEER_LOCK_LOW_SPEED - STEER_LOCK_HIGH_SPEED) / (1 + Math.abs(v) / STEER_SPEED_SCALE);
+const steerLock = v => (STEER_LOCK_HIGH_SPEED +
+  (STEER_LOCK_LOW_SPEED - STEER_LOCK_HIGH_SPEED) / (1 + Math.abs(v) / STEER_SPEED_SCALE)) *
+  (STEERING_SENSITIVITY / 100);
 let RLINE = new Float32Array(0);     // AI racing line: lateral offset per track sample
 let WALL_IN = 46, WALL_OUT = 52;    // visible wall: inner / outer face
 let TYRE_ROWS = [41, 32];           // tyre stack row centres (against the wall)
