@@ -1,5 +1,6 @@
-/* Drift-style player controls: no brake input, full throttle, and steering-induced oversteer. */
+/* Drift-style player controls with auto-throttle on desktop and manual pedals on touch devices. */
 const standardDrive = drive;
+const manualTouchPedals = matchMedia('(pointer: coarse)').matches;
 
 drive = function driftDrive(dt) {
   const car = R && R.me;
@@ -7,11 +8,8 @@ drive = function driftDrive(dt) {
     return standardDrive(dt);
   }
 
-  // This mode never uses a brake. Throttle is automatic and steering creates the slide.
-  keys.down = 0;
-  keys.up = 1;
-  car.brk = 0;
-  car.thr = 1;
+  // Keep the original desktop auto-throttle, but let touch players control both pedals.
+  if (!manualTouchPedals && !keys.down) keys.up = 1;
 
   standardDrive(dt);
 
@@ -42,11 +40,14 @@ drive = function driftDrive(dt) {
   }
 };
 
-// Remove the brake control and make the help text match the steering/drift mode.
-const brakeButton = document.querySelector('#tc [data-k="down"]');
-if (brakeButton) brakeButton.remove();
-
-const driveHints = {
+const driveHints = manualTouchPedals ? {
+  en: 'GAS to accelerate · BRAKE to slow down · ←→/AD steer and drift · P pit · 1–5 tyres · F DRS · E ERS.',
+  pt: 'GAS acelera · BRAKE trava · ←→/AD virar e derrapar · P box · 1–5 pneus · F DRS · E ERS.',
+  es: 'GAS acelera · BRAKE frena · ←→/AD gira y derrapa · P boxes · 1–5 neumáticos · F DRS · E ERS.',
+  fr: 'GAS accélère · BRAKE freine · ←→/AD tourne et dérape · P stands · 1–5 pneus · F DRS · E ERS.',
+  it: 'GAS accelera · BRAKE frena · ←→/AD sterza e derapa · P pit · 1–5 gomme · F DRS · E ERS.',
+  ru: 'GAS газ · BRAKE тормоз · ←→/AD поворот и дрифт · P пит-стоп · 1–5 шин · F DRS · E ERS.'
+} : {
   en: 'Auto-throttle · ←→/AD steer and drift · P pit · 1–5 tyres · F DRS · E ERS.',
   pt: 'Aceleração automática · ←→/AD virar e derrapar · P box · 1–5 pneus · F DRS · E ERS.',
   es: 'Aceleración automática · ←→/AD girar y derrapar · P boxes · 1–5 neumáticos · F DRS · E ERS.',

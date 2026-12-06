@@ -1,6 +1,6 @@
 /* Keyboard and touch input */
 // ── Input ─────────────────────────────────────────────────────
-const km = { ArrowUp: 'up', w: 'up', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right' };
+const km = { ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right' };
 
 addEventListener('keydown', e => {
   Audio.resume();
