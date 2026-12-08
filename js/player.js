@@ -175,6 +175,8 @@ function drive(dt) {
 
   let fx = Math.cos(m.a), fy = Math.sin(m.a);
   let fw = m.vx * fx + m.vy * fy;
+  if (TRANSMISSION_MODE === 'auto') m.gear = gearForSpeed(fw);
+  else m.gear = Math.max(1, Math.min(GEAR_COUNT, (m.gear || 1) | 0));
 
   // Pedals are progressive, not on/off switches: pressure builds while the key is held
   // and bleeds off when released (brake bites quickly, throttle tips in more gently).
@@ -298,9 +300,20 @@ function drive(dt) {
 
   // Drive force limited by rear grip (cold / wet / worn / rear damage = wheelspin feel)
   const driveGrip = Math.max(0.45, gripMul * T.g * (1 - 0.25 * coldU) * zfx.rearGrip);
+  let gearPower = 1;
+  if (TRANSMISSION_MODE === 'manual') {
+    const gear = m.gear - 1;
+    const shiftSpeed = GEAR_UPSHIFT_SPEED_KMH[gear];
+    gearPower = MANUAL_GEAR_POWER[gear];
+    if (shiftSpeed) {
+      const speedKmh = Math.abs(fw) * SPEED_KMH_PER_UNIT;
+      gearPower *= Math.max(0, Math.min(1, (shiftSpeed - speedKmh) / 20));
+    }
+  }
+  const engineModePower = ENGINE_MODE_POWER[ENGINE_MODE] || 1;
   // Base power (no ERS) is used for drag so deploying ERS actually raises top speed
   const basePower = 310 * GAME_SPEED_FACTOR * T.p * (.72 + .28 * f) * (1 - .004 * m.dmg) * driveGrip * zfx.driveMul * surfK * (m.punc ? 0.55 : 1);
-  const power = basePower * ersBoost;
+  const power = basePower * ersBoost * engineModePower * gearPower;
   if (ok) fw += power * m.thr * (1 - m.brk) * dt;
   // Aero drag ~ v². Tuned so full-throttle + DRS asymptotes near this track's real F1 top speed.
   // Without DRS you sit a bit lower; dirty air / wing damage add drag. No hard speed ceiling.
@@ -623,6 +636,7 @@ function drive(dt) {
   }
   m.off = (m.x - X[i]) * -ty[i] + (m.y - Y[i]) * tx[i];
   m.v = Math.hypot(m.vx, m.vy);
+  if (TRANSMISSION_MODE === 'auto') m.gear = gearForSpeed(m.v);
 
   // Track limits: all four wheels over the white line
   const racing = !R.sc && !R.scPhase && R.flag !== 1 && R.flag !== 4;

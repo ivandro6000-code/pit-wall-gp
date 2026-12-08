@@ -46,20 +46,20 @@ drive = function driftDrive(dt) {
 
 const driveHints = {
   automatic: {
-    en: 'Auto-throttle · ←→/AD steer and drift · P pit · 1–5 tyres · F DRS · E ERS.',
-    pt: 'Aceleração automática · ←→/AD virar e derrapar · P box · 1–5 pneus · F DRS · E ERS.',
-    es: 'Aceleración automática · ←→/AD girar y derrapar · P boxes · 1–5 neumáticos · F DRS · E ERS.',
-    fr: 'Accélération automatique · ←→/AD tourner et déraper · P stands · 1–5 pneus · F DRS · E ERS.',
-    it: 'Accelerazione automatica · ←→/AD sterza e derapa · P pit · 1–5 gomme · F DRS · E ERS.',
-    ru: 'Автоматический разгон · ←→/AD поворот и дрифт · P пит-стоп · 1–5 шин · F DRS · E ERS.'
+    en: 'Auto-throttle · ←→/AD steer · K/L engine mode · H/J manual gears · M gearbox · P pit · 1–5 tyres · F DRS · E ERS.',
+    pt: 'Aceleração automática · ←→/AD virar · K/L modo do motor · H/J marchas manuais · M câmbio · P box · 1–5 pneus · F DRS · E ERS.',
+    es: 'Aceleración automática · ←→/AD girar · K/L modo de motor · H/J marchas manuales · M cambio · P boxes · 1–5 neumáticos · F DRS · E ERS.',
+    fr: 'Accélération automatique · ←→/AD tourner · K/L mode moteur · H/J vitesses manuelles · M boîte · P stands · 1–5 pneus · F DRS · E ERS.',
+    it: 'Accelerazione automatica · ←→/AD sterza · K/L modalità motore · H/J marce manuali · M cambio · P pit · 1–5 gomme · F DRS · E ERS.',
+    ru: 'Автоматический разгон · ←→/AD поворот · K/L режим двигателя · H/J ручные передачи · M коробка · P пит-стоп · 1–5 шин · F DRS · E ERS.'
   },
   manual: {
-    en: 'GAS/↑/W accelerate · BRAKE/↓/S brake · ←→/AD steer and drift · P pit · 1–5 tyres · F DRS · E ERS.',
-    pt: 'GAS/↑/W acelera · BRAKE/↓/S freia · ←→/AD virar e derrapar · P box · 1–5 pneus · F DRS · E ERS.',
-    es: 'GAS/↑/W acelera · BRAKE/↓/S frena · ←→/AD gira y derrapa · P boxes · 1–5 neumáticos · F DRS · E ERS.',
-    fr: 'GAS/↑/W accélère · BRAKE/↓/S freine · ←→/AD tourne et dérape · P stands · 1–5 pneus · F DRS · E ERS.',
-    it: 'GAS/↑/W accelera · BRAKE/↓/S frena · ←→/AD sterza e derapa · P pit · 1–5 gomme · F DRS · E ERS.',
-    ru: 'GAS/↑/W газ · BRAKE/↓/S тормоз · ←→/AD поворот и дрифт · P пит-стоп · 1–5 шин · F DRS · E ERS.'
+    en: 'GAS/↑/W accelerate · BRAKE/↓/S brake · ←→/AD steer · K/L engine mode · H/J shift · M auto/manual · P pit · 1–5 tyres · F DRS · E ERS.',
+    pt: 'GAS/↑/W acelera · BRAKE/↓/S freia · ←→/AD virar · K/L modo do motor · H/J marchas · M automático/manual · P box · 1–5 pneus · F DRS · E ERS.',
+    es: 'GAS/↑/W acelera · BRAKE/↓/S frena · ←→/AD girar · K/L modo de motor · H/J marchas · M automático/manual · P boxes · 1–5 neumáticos · F DRS · E ERS.',
+    fr: 'GAS/↑/W accélère · BRAKE/↓/S freine · ←→/AD tourne · K/L mode moteur · H/J vitesses · M auto/manuel · P stands · 1–5 pneus · F DRS · E ERS.',
+    it: 'GAS/↑/W accelera · BRAKE/↓/S frena · ←→/AD sterza · K/L modalità motore · H/J marce · M automatico/manuale · P pit · 1–5 gomme · F DRS · E ERS.',
+    ru: 'GAS/↑/W газ · BRAKE/↓/S тормоз · ←→/AD поворот · K/L режим двигателя · H/J передачи · M авто/ручной · P пит-стоп · 1–5 шин · F DRS · E ERS.'
   }
 };
 function updateDriveHints() {

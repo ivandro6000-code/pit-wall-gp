@@ -14,6 +14,33 @@ let AUTO_THROTTLE = (() => {
   const saved = localStorage.getItem('pitwall-auto-throttle');
   return saved === null ? !matchMedia('(pointer: coarse)').matches : saved === 'true';
 })();
+const ENGINE_MODE_NAMES = ['Conservative', 'Normal', 'Push'];
+const ENGINE_MODE_SHORT_NAMES = ['CONS', 'NORM', 'PUSH'];
+const ENGINE_MODE_POWER = [0.9, 1, 1.1];
+let ENGINE_MODE = (() => {
+  const saved = localStorage.getItem('pitwall-engine-mode');
+  const value = saved === null ? 1 : Number(saved);
+  return Number.isInteger(value) && value >= 0 && value < ENGINE_MODE_NAMES.length ? value : 1;
+})();
+const GEAR_COUNT = 8;
+const GEAR_UPSHIFT_SPEED_KMH = [80, 120, 160, 200, 240, 280, 320];
+const MANUAL_GEAR_POWER = [1.22, 1.18, 1.14, 1.10, 1.07, 1.04, 1.02, 1];
+const gearForSpeed = speed => {
+  const speedKmh = Math.abs(speed) * SPEED_KMH_PER_UNIT;
+  return GEAR_UPSHIFT_SPEED_KMH.reduce((gear, shiftSpeed) => gear + (speedKmh >= shiftSpeed ? 1 : 0), 1);
+};
+let TRANSMISSION_MODE = localStorage.getItem('pitwall-transmission-mode') === 'manual' ? 'manual' : 'auto';
+function setTransmissionMode(mode, notify) {
+  if ((mode !== 'auto' && mode !== 'manual') || mode === TRANSMISSION_MODE) return;
+  TRANSMISSION_MODE = mode;
+  localStorage.setItem('pitwall-transmission-mode', mode);
+  if (R && R.me) R.me.gear = gearForSpeed(R.me.v || 0);
+  const select = document.getElementById('transmissionMode');
+  if (select) select.value = mode;
+  if (notify !== false && R && R.go && !R.shown) {
+    tlNote('Transmission: ' + (mode === 'manual' ? 'MANUAL · H up / J down' : 'AUTOMATIC') + ' (M)');
+  }
+}
 const STEERING_SENSITIVITY_MIN = 10, STEERING_SENSITIVITY_MAX = 150;
 let STEERING_SENSITIVITY = (() => {
   const saved = localStorage.getItem('pitwall-steering-sensitivity');

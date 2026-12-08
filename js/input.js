@@ -2,6 +2,22 @@
 // ── Input ─────────────────────────────────────────────────────
 const km = { ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right' };
 
+function changeEngineMode(delta) {
+  const next = Math.max(0, Math.min(ENGINE_MODE_NAMES.length - 1, ENGINE_MODE + delta));
+  if (next === ENGINE_MODE) return;
+  ENGINE_MODE = next;
+  localStorage.setItem('pitwall-engine-mode', String(ENGINE_MODE));
+  if (R && R.go && !R.shown) tlNote('Engine mode: ' + ENGINE_MODE_NAMES[ENGINE_MODE].toUpperCase() + ' (K/L)');
+}
+
+function shiftPlayerGear(delta) {
+  if (!R || !R.me || TRANSMISSION_MODE !== 'manual') return;
+  const gear = Math.max(1, Math.min(GEAR_COUNT, (R.me.gear || 1) + delta));
+  if (gear === R.me.gear) return;
+  R.me.gear = gear;
+  if (R.go && !R.shown) tlNote('Gear ' + gear + ' · H up / J down');
+}
+
 addEventListener('keydown', e => {
   Audio.resume();
   const k = km[e.key];
@@ -11,10 +27,20 @@ addEventListener('keydown', e => {
     if ((e.key === 'Escape' || e.key === 'Esc') && R.mode !== 'race' && R.go && !R.shown) {
       sessionResults(); e.preventDefault(); return;
     }
+    const targetTag = e.target && e.target.tagName;
+    const editingControl = targetTag === 'INPUT' || targetTag === 'SELECT' || targetTag === 'TEXTAREA';
+    if (R.me && !R.shown && !e.repeat && !editingControl) {
+      const key = e.key.toLowerCase();
+      if (key === 'k') { changeEngineMode(-1); e.preventDefault(); }
+      else if (key === 'l') { changeEngineMode(1); e.preventDefault(); }
+      else if (key === 'h') { shiftPlayerGear(1); e.preventDefault(); }
+      else if (key === 'j') { shiftPlayerGear(-1); e.preventDefault(); }
+      else if (key === 'm') { setTransmissionMode(TRANSMISSION_MODE === 'manual' ? 'auto' : 'manual'); e.preventDefault(); }
+    }
     if (e.key == 'c' || e.key == 'C') { DYNCAM = !DYNCAM; tlNote('Dynamic camera ' + (DYNCAM ? 'ON' : 'OFF') + '  (C)'); }
     if (e.key == 'p') R.pitReq = !R.pitReq;
     if (e.key == 'f' && R.me.drsAvail) R.me.drs = !R.me.drs;
-    if ((e.key == 'l' || e.key == 'L') && R.me && R.mode !== 'race') {
+    if ((e.key == 'b' || e.key == 'B') && R.me && R.mode !== 'race') {
       if (R.me.garage || (R.me.inPit && R.me.pitStopped)) keys.lapBoard = 1;
       else eng(et('pre') + (R.me.engTip || et('boxDebrief')));
     }

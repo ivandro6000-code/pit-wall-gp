@@ -7,12 +7,11 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <title>Pit Wall GP – 2025</title>
-<link rel="stylesheet" href="css/style.css?v=20261206-5">
+<link rel="stylesheet" href="css/style.css?v=20261208-1">
 </head>
 <body>
 <canvas id="cv"></canvas>
 <button id="settingsBtn" type="button" aria-label="Settings">⚙ Settings</button>
-<div class="drs" id="drsInd">DRS</div>
 <div id="ts"></div>
 <div class="wx" id="wxInd">☀️ DRY</div>
 <div id="tc">
@@ -35,6 +34,13 @@
         <small id="automaticThrottleHelp" class="m"></small>
       </span>
       <input id="automaticThrottle" type="checkbox">
+    </label>
+    <label class="setting-row" for="transmissionMode">
+      <span>
+        <span id="transmissionModeLabel"></span>
+        <small id="transmissionModeHelp" class="m"></small>
+      </span>
+      <select id="transmissionMode"></select>
     </label>
     <label class="setting-row" for="racingLineSelect">
       <span>
@@ -60,10 +66,10 @@
 <script src="js/data.js?v=20261206-14"></script>
 <script src="js/tyres.js?v=20261206-5"></script>
 <script src="js/utils.js?v=20261206-5"></script>
-<script src="js/i18n.js?v=20261206-6"></script>
+<script src="js/i18n.js?v=20261206-7"></script>
 <script src="js/geodata.js?v=20261206-5"></script>
 <script src="js/audio.js?v=20261206-5"></script>
-<script src="js/state.js?v=20261206-16"></script>
+<script src="js/state.js?v=20261206-17"></script>
 <script src="js/engineer.js?v=20261206-5"></script>
 <script src="js/track.js?v=20261206-14"></script>
 <script src="js/scenery.js?v=20261206-5"></script>
@@ -71,15 +77,15 @@
 <script src="js/stadium.js?v=20261206-5"></script>
 <script src="js/marshals.js?v=20261206-5"></script>
 <script src="js/track-utils.js?v=20261206-11"></script>
-<script src="js/race.js?v=20261206-5"></script>
-<script src="js/player.js?v=20261206-13"></script>
+<script src="js/race.js?v=20261206-6"></script>
+<script src="js/player.js?v=20261206-14"></script>
 <script src="js/ai.js?v=20261206-10"></script>
 <script src="js/update.js?v=20261206-10"></script>
 <script src="js/car-render.js?v=20261206-7"></script>
-<script src="js/render.js?v=20261206-11"></script>
-<script src="js/ui.js?v=20261206-6"></script>
-<script src="js/input.js?v=20261206-5"></script>
-<script src="js/drift-controls.js?v=20261206-10"></script>
+<script src="js/render.js?v=20261208-3"></script>
+<script src="js/ui.js?v=20261206-7"></script>
+<script src="js/input.js?v=20261206-6"></script>
+<script src="js/drift-controls.js?v=20261206-11"></script>
 <script src="js/main.js?v=20261206-5"></script>
 </body>
 </html>

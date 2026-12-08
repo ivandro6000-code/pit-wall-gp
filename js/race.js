@@ -120,7 +120,7 @@ function setup(ci, laps, tm, slot, ty0, mode) {
     // Race: lapN 0 on the grid behind the line; FP/Q: 0 from pits
     lapN: 0, lp0: 0, ls: 0, best: 0, last: 0,
     pi: 0,
-    ers: 100, drs: false, drsAvail: false,
+    ers: 100, drs: false, drsAvail: false, gear: 1,
     inPit: !isRace, pitT: isRace ? 0 : boxFrac(),
     pitStopped: false, pitDone: !isRace, garage: !isRace,
     autoGarageRelease: !isRace, releaseAt: 3,

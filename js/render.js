@@ -587,10 +587,19 @@ function draw() {
     RAIN_DROPS.length = 0;
   }
   g.textAlign = 'left';
-  const lap = Math.max(0, Math.floor(m.D / L));
-  const T = TYR[m.t], o = R.o;
+  const o = R.o;
+  const compactHud = w < 640 || matchMedia('(pointer: coarse)').matches;
+  const statusW = compactHud ? w - 16 : w - 344;
+  const statusX = compactHud ? 8 : 336;
+  const statusH = compactHud ? 82 : 100;
+  const statusY = compactHud ? h - 162 : h - 116;
+  const widgetY = compactHud ? Math.max(8, statusY - 106) : statusY;
+  const mapW = compactHud ? Math.min(120, Math.max(72, w - 224)) : 120;
+  const mapH = Math.round(mapW * .7);
+  const mapX = compactHud ? w - 8 - mapW - 16 : 192;
+  const mapY = widgetY + Math.round((100 - mapH - 16) / 2);
 
-  box(8, 8, 176, 192);
+  box(8, 8, 176, 160);
   g.fillStyle = '#fff';
   g.font = 'bold 26px system-ui';
   if (R.mode === 'race' && !R.go && m.gridPos) {
@@ -603,11 +612,11 @@ function draw() {
     // Lap 1 until you've completed a full racing lap (D reaches L)
     const lapShow = Math.min(R.laps, Math.max(1, Math.floor(Math.max(0, m.D) / L) + 1));
     if (!R.go) g.fillText(R.formation ? tr('formationLap') : tr('gridSoon'), 16, 58);
-    else g.fillText(tr('lap') + ' ' + lapShow + '/' + R.laps + '   ' + Math.round(m.v * SPEED_KMH_PER_UNIT) + ' km/h', 16, 58);
+    else g.fillText(tr('lap') + ' ' + lapShow + '/' + R.laps, 16, 58);
   }
   else {
     const mm = Math.floor(Math.max(0, R.sessT) / 60), ss = Math.floor(Math.max(0, R.sessT) % 60);
-    g.fillText((R.mode === 'quali' ? tr('qualifying') : tr('practice')) + ' ' + mm + ':' + (ss < 10 ? '0' : '') + ss + '   ' + Math.round(m.v * SPEED_KMH_PER_UNIT) + ' km/h', 16, 58);
+    g.fillText((R.mode === 'quali' ? tr('qualifying') : tr('practice')) + ' ' + mm + ':' + (ss < 10 ? '0' : '') + ss, 16, 58);
   }
 
   g.fillStyle = R.weather.icon === '☀️' ? '#ff0' : '#6ab0ff';
@@ -620,57 +629,8 @@ function draw() {
   else if (m.localY) { g.fillStyle = '#fd0'; g.fillText('🟡 LOCAL', 110, 76); }
   else if (R.flag === 3 || (R.flag > 0 && R.flag < 1)) { g.fillStyle = '#0f0'; g.fillText('🟢 GREEN', 110, 76); }
 
-  g.fillStyle = T.c;
-  g.beginPath(); g.arc(23, 92, 7, 0, 6.3); g.fill();
   g.fillStyle = '#fff';
-  g.fillText(tyreName(m.t) + (m.punc ? ' FLAT!' : ' ' + Math.round(100 - m.w) + '%') + '  ' + Math.round(m.tyreT) + '°C', 36, 97);
-  box(16, 106, 152, 6, '#fff4');
-  box(16, 106, 152 * (1 - m.w / 100), 6, m.w > 75 ? '#f44' : '#4d4');
-  {
-    const [lo, hi] = TWIN[m.t], tc = m.tyreT < lo ? '#6cf' : m.tyreT > hi ? '#f44' : '#4d4';
-    g.fillStyle = tc;
-    g.fillText(m.tyreT < lo ? tr('cold') : m.tyreT > hi ? tr('hot') : tr('inWindow'), 16, 118);
-  }
-
-  g.fillStyle = '#0af';
-  g.fillText('ERS', 16, 128);
-  box(48, 119, 120, 10, '#fff4');
-  box(48, 119, 120 * m.ers / 100, 10, m.ers > 20 ? '#0af' : '#f44');
-
-  { // Pedal bars: throttle (green) and brake (red) build up progressively
-    const bx = 184, by = 100, bh = 46;
-    box(bx, by, 8, bh, '#fff3'); box(bx + 12, by, 8, bh, '#fff3');
-    const th = bh * (m.thr || 0), bk = bh * (m.brk || 0);
-    box(bx, by + bh - th, 8, th, '#4d4'); box(bx + 12, by + bh - bk, 8, bk, '#f44');
-    g.fillStyle = '#fff9'; g.font = '9px system-ui';
-    g.fillText('T', bx + 1, by + bh + 10); g.fillText('B', bx + 13, by + bh + 10);
-    g.font = '13px system-ui';
-  }
-
-  g.fillStyle = m.drsAvail ? '#0f0' : '#555';
-  g.fillText('DRS', 16, 144);
-  if (m.drs) { g.fillStyle = '#0f0'; g.fillText('ACTIVE', 48, 144); }
-  else if (m.drsAvail) { g.fillStyle = '#0f0'; g.fillText('READY', 48, 144); }
-  else { g.fillStyle = '#555'; g.fillText('—', 48, 144); }
-
-  // Always-visible pit status
-  if (m.inPit) {
-    g.fillStyle = '#ff0';
-    g.fillText(m.pitStopped ? (m.servingSG ? 'STOP-GO ' + Math.max(0, m.hold).toFixed(1) + 's' : 'CHOOSE TYRE 1-5 → ' + TYR[m.nt].n) : 'IN PIT LANE', 16, 164);
-  } else if (R.pitReq || m.dtPen > 0 || m.sgPen > 0) {
-    const flash = Math.floor(Date.now() / 300) % 2;
-    g.fillStyle = flash ? '#f55' : '#ff0';
-    g.font = 'bold 13px system-ui';
-    const label = m.sgPen ? 'PIT ARMED · STOP-GO' : m.dtPen ? 'PIT ARMED · DRIVE-THRU' : 'PIT ARMED';
-    g.fillText(label, 16, 164);
-    g.font = '13px system-ui';
-  } else {
-    g.fillStyle = '#555';
-    g.fillText(tr('pitOff'), 16, 164);
-  }
-
-  g.fillStyle = '#fff';
-  g.fillText(tr('last') + ' ' + (m.last ? fmt(m.last) : '–') + '  ' + tr('best') + ' ' + (m.best ? fmt(m.best) : '–'), 16, 180);
+  g.fillText(tr('last') + ' ' + (m.last ? fmt(m.last) : '–') + '  ' + tr('best') + ' ' + (m.best ? fmt(m.best) : '–'), 16, 98);
 
   if (R.mode !== 'race' && m.garage) {
     const panelX = 16, panelY = 200, pw = 300;
@@ -708,7 +668,7 @@ function draw() {
   }
   // Sector times S1 S2 S3 (purple = session best, green = PB, yellow = off)
   {
-    const sx = 16, sy = 216;
+    const sx = 16, sy = 136;
     g.font = '11px system-ui';
     for (let s = 0; s < 3; s++) {
       const t = (m.secLast && m.secLast[s]) || (m.secT && m.secT[s]) || 0;
@@ -719,26 +679,19 @@ function draw() {
     g.fillStyle = '#666';
     g.fillText(tr('sectors'), sx + 178, sy);
   }
-  g.fillText(tr('damage') + ' ' + Math.round(m.dmg) + '%', 16, 196);
   g.fillStyle = (m.dtPen || m.sgPen || m.timePen) ? '#f66' : m.pen ? '#f66' : m.tl ? '#fc0' : '#aaa';
   g.fillText('TL ' + m.tl +
     (m.timePen ? '  +' + m.timePen + 's' : '') +
     (m.dtPen ? '  DT×' + m.dtPen : '') +
     (m.sgPen ? '  SG×' + m.sgPen : '') +
-    (m.pen ? '  fin+' + m.pen + 's' : ''), 108, 196);
+    (m.pen ? '  fin+' + m.pen + 's' : ''), 16, 116);
   if (dirtyAir(m) < 0.96) {
     g.fillStyle = '#f80';
-    g.fillText('DIRTY AIR', 16, 234);
+    g.fillText('DIRTY AIR', 16, 156);
   }
-  box(16, 202, 152, 5, '#fff4');
-  box(16, 202, 152 * m.dmg / 100, 5, '#f44');
-
-  carWidget(m, 8, 330);
-
-  const mw = 120, mh = 84;
-  const s = Math.min(mw / (bb[1] - bb[0]), mh / (bb[3] - bb[2]));
-  box(8, 222, mw + 16, mh + 16);
-  g.setTransform(s * dpr, 0, 0, s * dpr, (16 - bb[0] * s) * dpr, (230 - bb[2] * s) * dpr);
+  const s = Math.min(mapW / (bb[1] - bb[0]), mapH / (bb[3] - bb[2]));
+  box(mapX, mapY, mapW + 16, mapH + 16);
+  g.setTransform(s * dpr, 0, 0, s * dpr, (mapX + 8 - bb[0] * s) * dpr, (mapY + 8 - bb[2] * s) * dpr);
   g.lineWidth = 5 / s; g.strokeStyle = '#ddd'; g.stroke(tp);
   g.lineWidth = 5 / s; g.strokeStyle = '#5a5a64'; g.stroke(pp);
   // DRS zones – light green segments on the minimap
@@ -763,6 +716,111 @@ function draw() {
     g.beginPath(); g.arc(c.x, c.y, (c.me ? 7 : 4) / s, 0, 6.3); g.fill();
   }
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  carWidget(m, 8, widgetY);
+
+  box(statusX, statusY, statusW, statusH, '#000b');
+  const topColW = statusW / 4;
+  const bottomColW = statusW / 3;
+  const [tempLo, tempHi] = TWIN[m.t];
+  const tempColor = m.tyreT < tempLo ? '#6cf' : m.tyreT > tempHi ? '#f44' : '#4d4';
+  const tempState = m.tyreT < tempLo ? tr('cold') : m.tyreT > tempHi ? tr('hot') : tr('inWindow');
+  const gear = m.gear || 1;
+  const shiftSpeed = TRANSMISSION_MODE === 'manual' ? GEAR_UPSHIFT_SPEED_KMH[gear - 1] : 0;
+  const shiftHint = shiftSpeed && m.v * SPEED_KMH_PER_UNIT >= shiftSpeed - 20 ? ' ↑' : '';
+  const engineMode = ENGINE_MODE_SHORT_NAMES[ENGINE_MODE] || 'NORM';
+  const engineGear = compactHud
+    ? engineMode + ' ' + (TRANSMISSION_MODE === 'manual' ? 'M' : 'A') + ' G' + gear + shiftHint
+    : engineMode + ' · ' + (TRANSMISSION_MODE === 'manual' ? 'MAN' : 'AUTO') + ' G' + gear + shiftHint;
+
+  const rowOneLabelY = statusY + (compactHud ? 13 : 19);
+  const rowOneValueY = statusY + (compactHud ? 29 : 41);
+  const rowTwoLabelY = statusY + (compactHud ? 47 : 61);
+  const rowTwoValueY = statusY + (compactHud ? 63 : 82);
+  const labelFont = compactHud ? '8px system-ui' : '10px system-ui';
+  const valueFont = compactHud ? 'bold 10px system-ui' : 'bold 13px system-ui';
+
+  const rowDividerY = statusY + (compactHud ? 39 : 50);
+  for (let col = 1; col < 4; col++) {
+    box(statusX + topColW * col, statusY + 6, 1, rowDividerY - statusY - 6, '#fff2');
+  }
+  for (let col = 1; col < 3; col++) {
+    box(statusX + bottomColW * col, rowDividerY, 1, statusY + statusH - rowDividerY - 6, '#fff2');
+  }
+  box(statusX + 8, rowDividerY, statusW - 16, 1, '#fff2');
+
+  g.font = labelFont;
+  g.fillStyle = '#aaa';
+  g.fillText('SPEED', statusX + 10, rowOneLabelY);
+  g.fillText('TYRE TEMP', statusX + topColW + 10, rowOneLabelY);
+  g.fillText('GEAR / MODE', statusX + topColW * 2 + 10, rowOneLabelY);
+  g.fillText('PEDALS', statusX + topColW * 3 + 10, rowOneLabelY);
+  g.font = valueFont;
+  g.fillStyle = '#fff';
+  g.fillText(Math.round(m.v * SPEED_KMH_PER_UNIT) + ' km/h', statusX + 10, rowOneValueY, topColW - 20);
+  g.fillStyle = tempColor;
+  g.fillText(Math.round(m.tyreT) + '°C' + (compactHud ? '' : ' ' + tempState), statusX + topColW + 10, rowOneValueY, topColW - 20);
+  g.fillStyle = '#ddd';
+  g.fillText(engineGear, statusX + topColW * 2 + 10, rowOneValueY, topColW - 20);
+
+  const pedalCellX = statusX + topColW * 3;
+  const pedalLabelX = pedalCellX + 9;
+  const pedalBarX = pedalCellX + 31;
+  const pedalBarW = topColW - 41;
+  const pedalBarH = compactHud ? 4 : 5;
+  const throttleY = statusY + (compactHud ? 18 : 27);
+  const brakeY = statusY + (compactHud ? 28 : 38);
+  const throttle = Math.max(0, Math.min(1, m.thr || 0));
+  const brake = Math.max(0, Math.min(1, m.brk || 0));
+  g.font = '8px system-ui';
+  g.fillStyle = '#fff9';
+  g.fillText('T', pedalLabelX, throttleY + pedalBarH);
+  g.fillText('B', pedalLabelX, brakeY + pedalBarH);
+  box(pedalBarX, throttleY, pedalBarW, pedalBarH, '#fff3');
+  box(pedalBarX, throttleY, pedalBarW * throttle, pedalBarH, '#4d4');
+  box(pedalBarX, brakeY, pedalBarW, pedalBarH, '#fff3');
+  box(pedalBarX, brakeY, pedalBarW * brake, pedalBarH, '#f44');
+
+  const drsStatus = m.drs ? 'ACTIVE' : m.drsAvail ? 'READY' : '—';
+  const drsColor = m.drs || m.drsAvail ? '#0f0' : '#777';
+  let pitStatus = tr('pitOff');
+  let pitColor = '#888';
+  if (m.inPit) {
+    pitColor = '#ff0';
+    pitStatus = m.pitStopped
+      ? (m.servingSG ? 'STOP-GO ' + Math.max(0, m.hold).toFixed(1) + 's' : 'CHOOSE TYRE 1-5 → ' + TYR[m.nt].n)
+      : 'IN PIT LANE';
+  } else if (R.pitReq || m.dtPen > 0 || m.sgPen > 0) {
+    pitColor = Math.floor(Date.now() / 300) % 2 ? '#f55' : '#ff0';
+    pitStatus = m.sgPen ? 'PIT ARMED · STOP-GO' : m.dtPen ? 'PIT ARMED · DRIVE-THRU' : 'PIT ARMED';
+  }
+  if (compactHud) {
+    pitStatus = m.inPit
+      ? m.pitStopped ? (m.servingSG ? 'STOP-GO ' + Math.max(0, m.hold).toFixed(1) + 's' : 'CHOOSE TYRE') : 'IN PIT'
+      : R.pitReq || m.dtPen > 0 || m.sgPen > 0 ? (m.sgPen ? 'ARMED · SG' : m.dtPen ? 'ARMED · DT' : 'ARMED')
+      : 'OFF (P)';
+  }
+
+  g.font = labelFont;
+  g.fillStyle = '#aaa';
+  g.fillText('DRS', statusX + 10, rowTwoLabelY);
+  g.fillText('ERS', statusX + bottomColW + 10, rowTwoLabelY);
+  g.fillText('PIT', statusX + bottomColW * 2 + 10, rowTwoLabelY);
+  g.font = valueFont;
+  g.fillStyle = drsColor;
+  g.fillText(drsStatus, statusX + 10, rowTwoValueY, bottomColW - 20);
+  g.fillStyle = '#0af';
+  g.fillText(Math.round(m.ers) + '%', statusX + bottomColW + 10, rowTwoValueY, bottomColW - 20);
+  const ersBarX = statusX + bottomColW + 10;
+  const ersBarY = statusY + (compactHud ? 69 : 88);
+  const ersBarW = bottomColW - 20;
+  box(ersBarX, ersBarY, ersBarW, 4, '#fff4');
+  box(ersBarX, ersBarY, ersBarW * m.ers / 100, 4, m.ers > 20 ? '#0af' : '#f44');
+  g.fillStyle = pitColor;
+  g.fillText(pitStatus, statusX + bottomColW * 2 + 10, rowTwoValueY, bottomColW - 20);
+  g.font = '13px system-ui';
+
+  g.fillStyle = '#fff';
 
   // Before lights: show starting grid order; after: race order
   const onGrid = R.mode === 'race' && !R.go;
@@ -809,10 +867,6 @@ function draw() {
 
   g.textAlign = 'center';
 
-  const drsEl = $('#drsInd');
-  if (m.drs) drsEl.classList.add('on');
-  else drsEl.classList.remove('on');
-
   if (!R.go && R.mode === 'race' && !R.formation) {
     for (let k = 0; k < 5; k++) {
       g.fillStyle = k < Math.floor(R.lt / .9) ? '#f22' : '#411';
@@ -833,7 +887,7 @@ function draw() {
     : m.fin ? 'FINISHED – P' + (m.rk + 1)
     : m.punc && !m.inPit ? '💥 PUNCTURE – box, box! Press P to arm the pit'
     : m.inPit && m.pitStopped && R.flag === 4 ? '🔴 RED FLAG – waiting in pits for restart'
-    : m.garage ? 'IN GARAGE – ↑ leave pits · L engineer debrief & lap times'
+    : m.garage ? 'IN GARAGE – ↑ leave pits · B engineer debrief & lap times'
     : m.servingSG && m.pitStopped ? 'STOP-GO ' + Math.max(0, m.hold).toFixed(1) + 's at your box – crew cannot work'
     : m.servingTimePen && m.pitStopped ? 'TIME PENALTY ' + Math.max(0, m.hold).toFixed(1) + 's – crew waits'
     : m.servingDT || (m.inPit && m.dtPen && !m.sgPen) ? 'DRIVE-THROUGH – do not stop, exit the pit lane'

@@ -173,6 +173,12 @@ function renderSettings() {
   $('#automaticThrottleLabel').textContent = tr('automaticThrottle');
   $('#automaticThrottleHelp').textContent = tr('automaticThrottleHelp');
   $('#automaticThrottle').checked = AUTO_THROTTLE;
+  $('#transmissionModeLabel').textContent = tr('transmissionMode');
+  $('#transmissionModeHelp').textContent = tr('transmissionModeHelp');
+  $('#transmissionMode').innerHTML =
+    `<option value="auto">${tr('transmissionAuto')}</option>` +
+    `<option value="manual">${tr('transmissionManual')}</option>`;
+  $('#transmissionMode').value = TRANSMISSION_MODE;
   $('#racingLineLabel').textContent = tr('racingLine');
   $('#racingLineHelp').textContent = tr('racingLineHelp');
   $('#racingLineSelect').innerHTML =
@@ -214,6 +220,12 @@ $('#settingsDifficulty').onchange = event => {
 $('#automaticThrottle').onchange = event => {
   AUTO_THROTTLE = event.currentTarget.checked;
   localStorage.setItem('pitwall-auto-throttle', String(AUTO_THROTTLE));
+  updateDriveHints();
+  const driveHelp = $('#driveHelp');
+  if (driveHelp) driveHelp.textContent = tr('driveHelp');
+};
+$('#transmissionMode').onchange = event => {
+  setTransmissionMode(event.currentTarget.value);
   updateDriveHints();
   const driveHelp = $('#driveHelp');
   if (driveHelp) driveHelp.textContent = tr('driveHelp');
