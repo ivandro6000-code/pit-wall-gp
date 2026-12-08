@@ -1,5 +1,7 @@
 /* Drift-style player controls with optional automatic throttle. */
 const standardDrive = drive;
+// Set to true to bring back the arcade drift layer on top of the real-F1 steering model.
+const DRIFT_ASSIST = false;
 
 drive = function driftDrive(dt) {
   const car = R && R.me;
@@ -10,17 +12,21 @@ drive = function driftDrive(dt) {
   if (AUTO_THROTTLE) keys.up = keys.down ? 0 : 1;
 
   standardDrive(dt);
+  if (!DRIFT_ASSIST) return;   // real-F1 handling: no artificial sideways velocity
 
   const speed = Math.hypot(car.vx, car.vy);
   const steering = ((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) * steeringSensitivityMultiplier();
-  if (speed > 35) {
+  if (speed > 35 * GAME_SPEED_FACTOR) {
     const fx = Math.cos(car.a), fy = Math.sin(car.a);
     const nx = -fy, ny = fx;
 
+    // Everything below scales with steerFactor(speed): full effect at low speed, much less at high speed.
+    const sf = steerFactor(speed);
+
     // Preserve forward momentum and accumulate sideways velocity while steering.
-    car._driftLat = (car._driftLat || 0) + steering * speed * 0.16 * dt;
+    car._driftLat = (car._driftLat || 0) + steering * speed * sf * 0.16 * 4 * dt;
     car._driftLat *= steering ? Math.exp(-0.10 * dt) : Math.exp(-2.8 * dt);
-    const speedLimit = 80 + speed * 0.34;
+    const speedLimit = 20 + 120 * sf;
     car._driftLat = Math.max(-speedLimit, Math.min(speedLimit, car._driftLat));
 
     let forward = car.vx * fx + car.vy * fy;
@@ -32,7 +38,7 @@ drive = function driftDrive(dt) {
     car.slide = Math.abs(car._driftLat);
 
     // Steering remains active around the drift rather than asking the car to grip and straighten.
-    car.a += steering * 0.45 * dt * Math.min(1.15, speed / 180);
+    car.a += steering * 0.45 * sf * dt;
   } else {
     car._driftLat = 0;
   }

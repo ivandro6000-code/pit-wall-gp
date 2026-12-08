@@ -176,7 +176,7 @@ function upd(dt) {
         if (dist < 700 || dist > L - 200) {
           R.scPhase = 'track';
           R.scD = ld.D + Math.min(320, Math.max(180, dist < 700 ? dist : 220));
-          R.scV = 55;
+          R.scV = 55 * GAME_SPEED_FACTOR;
           R.scCatch = true;
           const [ex, ey, ea] = at(R.scD, 0);
           R.scX = ex; R.scY = ey; R.scA = ea;
@@ -191,13 +191,13 @@ function upd(dt) {
       const ld = R.o.find(c => !c.dnf && !c.fin) || R.me;
       if (!R.scGone) {
         // Target SC pace ~120–140 game units (well below race speed). Faster only when "SC in this lap".
-        const target = R.scIn ? 185 : 125;
-        if (R.scV < target) R.scV = Math.min(target, R.scV + 35 * dt);
-        else R.scV = Math.max(target, R.scV - 25 * dt);
+        const target = (R.scIn ? 185 : 125) * GAME_SPEED_FACTOR;
+        if (R.scV < target) R.scV = Math.min(target, R.scV + 35 * GAME_SPEED_FACTOR * dt);
+        else R.scV = Math.max(target, R.scV - 25 * GAME_SPEED_FACTOR * dt);
         // If the leader is catching the SC, hold or slightly lift to stay ahead
         const gap = R.scD - ld.D;
-        if (!R.scIn && gap < 90) R.scV = Math.min(R.scV, ld.v * 0.95 + 15);
-        if (!R.scIn && gap > 400) R.scV = Math.min(target + 20, R.scV + 15 * dt); // don't get lost up the road
+        if (!R.scIn && gap < 90) R.scV = Math.min(R.scV, ld.v * 0.95 + 15 * GAME_SPEED_FACTOR);
+        if (!R.scIn && gap > 400) R.scV = Math.min(target + 20 * GAME_SPEED_FACTOR, R.scV + 15 * GAME_SPEED_FACTOR * dt); // don't get lost up the road
         R.scD += R.scV * dt;
 
         if (R.scCatch && gap > 100) {
@@ -421,9 +421,9 @@ function upd(dt) {
       if (c.dnf) {
         c.drs = false;
         // Slow to a stop, drift toward incident side, then tow away
-        c.v = Math.max(0, c.v - 280 * dt);
+        c.v = Math.max(0, c.v - 280 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * dt);
         if (c.side != null) {
-          c.off += Math.max(-55 * dt, Math.min(55 * dt, c.side - c.off));
+          c.off += Math.max(-55 * GAME_SPEED_FACTOR * dt, Math.min(55 * GAME_SPEED_FACTOR * dt, c.side - c.off));
         }
         c.D += c.v * dt;
         [c.x, c.y, c.a] = at(c.D, c.off);
@@ -457,7 +457,7 @@ function upd(dt) {
       }
 
       if (c.inPit && R.mode !== 'race') {
-        const speed = (c.pitT < 0.14 || c.pitT > 0.88) ? 150 : 80;
+        const speed = ((c.pitT < 0.14 || c.pitT > 0.88) ? 150 : 80) * GAME_SPEED_FACTOR;
         c.pitT += dt * speed / PLEN;
         c.v = speed;
         if (c.pitT >= 1) {
@@ -465,7 +465,7 @@ function upd(dt) {
           c.pitT = 0;
           c.D = PN * step + 20 + Math.random() * 80;
           c.off = PS * (W / 2 + 10);
-          c.v = 70;
+          c.v = 70 * GAME_SPEED_FACTOR;
           [c.x, c.y, c.a] = at(c.D, c.off);
         } else {
           const p = pitAt(c.pitT);
@@ -528,40 +528,40 @@ function upd(dt) {
       if (c.punc) t *= .55;
       else if (!c.pit && Math.random() < (c.w > 90 ? .01 * (c.w - 90) / 10 : 0) * dt) punct(c);
       if (c.spin > 0) {
-        c.spin -= dt; c.sa += 8 * dt; t = Math.min(t, 40);
+        c.spin -= dt; c.sa += 8 * GAME_SPEED_FACTOR * dt; t = Math.min(t, 40 * GAME_SPEED_FACTOR);
         if (R.t - R.skT > .04) { R.skT = R.t; R.skids.push([c.x, c.y, c.a]); if (R.skids.length > 700) R.skids.shift(); }
         if (c.spin <= 0) c.sa = 0;
-      } else if (sl && !c.pit && c.v > 150 && V[i] < 300 && Math.random() < sl * .02 * dt) { c.spin = 1.6; c.sa = 0; }
+      } else if (sl && !c.pit && c.v > 150 * GAME_SPEED_FACTOR && V[i] < 300 * GAME_SPEED_FACTOR && Math.random() < sl * .02 * dt) { c.spin = 1.6; c.sa = 0; }
       if (!(c.spin > 0)) {   // rain: occasional aquaplaning drift (brief speed loss, nose wobbles, car slides wide)
-        if (R.wxIdx >= 1 && !c.pit && c.v > 140 && !(c.drift > 0) && !(R.sc || R.scPhase) &&
+        if (R.wxIdx >= 1 && !c.pit && c.v > 140 * GAME_SPEED_FACTOR && !(c.drift > 0) && !(R.sc || R.scPhase) &&
             Math.random() < R.wxIdx * 0.012 * (1 + 3 * sl) * (1 - 0.6 * (c.cons == null ? 0.8 : c.cons)) * dt) {
           c.drift = 1.2; c.driftDir = Math.random() < 0.5 ? -1 : 1;
         }
         if (c.drift > 0) {
           c.drift -= dt; t *= 0.9;
           c.sa = c.driftDir * 0.32 * Math.sin(Math.PI * Math.max(0, c.drift) / 1.2);
-          c.off = Math.max(-W / 2 - 4, Math.min(W / 2 + 4, c.off + c.driftDir * 16 * dt));
+          c.off = Math.max(-W / 2 - 4, Math.min(W / 2 + 4, c.off + c.driftDir * 16 * GAME_SPEED_FACTOR * dt));
         } else c.sa = 0;
       }
       if (R.flag === 4) {
         t = 0; // red flag – stop
       } else if (R.scPhase === 'vsc') {
-        t = Math.min(t, 195); // VSC delta
+        t = Math.min(t, 195 * GAME_SPEED_FACTOR); // VSC delta
       } else if (R.flag === 1 || R.scPhase === 'yellow') {
-        t = Math.min(t, 150);
+        t = Math.min(t, 150 * GAME_SPEED_FACTOR);
       } else if (R.sc || R.scPhase === 'track' || R.scPhase === 'pit') {
         // before the SC is out the field runs a 'delta' pace; cars far behind the queue may hurry up to close the gap
       const aa = ahead(c);
-      t = Math.min(t, R.scPhase === 'pit' ? 260 : aa && aa.D - c.D > 450 && aa.D - c.D < L * .8 ? 260 : 155);
+      t = Math.min(t, (R.scPhase === 'pit' ? 260 : aa && aa.D - c.D > 450 && aa.D - c.D < L * .8 ? 260 : 155) * GAME_SPEED_FACTOR);
       } else if (inLocalYellow(i)) {
-        t = Math.min(t, 210); // local yellow – lift through the debris sector
+        t = Math.min(t, 210 * GAME_SPEED_FACTOR); // local yellow – lift through the debris sector
       }
       const noPass = R.flag !== 4 && (R.flag === 1 || R.sc || R.scPhase || inLocalYellow(i));
       if (noPass && !c.pit) {
         const a = ahead(c);
         if (a) {
           const gp = a.D - c.D, dg = R.flag === 1 ? 130 : 80;
-          if (gp < 400) t = Math.min(t, Math.max(0, a.v + (gp - dg) * 1.2));
+          if (gp < 400) t = Math.min(t, Math.max(0, a.v + (gp - dg) * 1.2 * GAME_SPEED_FACTOR));
         }
       }
       if (c.pl && !c.pit && lap == c.pl - 1 && j < 0 && j >= -(PN - 10)) c.pit = 1;
@@ -570,7 +570,7 @@ function upd(dt) {
 
       if (c.pit) {
         c.drs = false;
-        t = Math.min(t, 95);
+        t = Math.min(t, 95 * GAME_SPEED_FACTOR);
         c.off = pOff(j);
         if (c.pit == 2 && j >= PN - 10) c.pit = 0;
       } else {
@@ -591,7 +591,7 @@ function upd(dt) {
           // only a safety net: never run up the player's gearbox on the SAME line. A car on another line
           // (lat >= 20) is free to race and pass – the old cap (lat < 50) glued AI to the player forever.
           if (playerOnTrack && gapMe > 0 && gapMe < 100 && lat < 20) {
-            if (me.v < c.v - 12 || gapMe < 60) t = Math.min(t, Math.max(55, me.v + gapMe * 1.15));
+            if (me.v < c.v - 12 * GAME_SPEED_FACTOR || gapMe < 60) t = Math.min(t, Math.max(55 * GAME_SPEED_FACTOR, me.v + gapMe * 1.15 * GAME_SPEED_FACTOR));
           }
           // Side-by-side with player: actively create lateral space
           if (playerOnTrack && Math.abs(gapMe) < 28 && lat < 12) {
@@ -602,21 +602,21 @@ function upd(dt) {
         // Faster lateral movement so separation and attack/defence feel responsive
         // Smooth lateral motion: the car eases toward the target line with a limited sideways acceleration,
         // so a defensive move is one fluid arc (steer in, ease out) instead of a snap.
-        const latMax = Math.min(80, Math.max(12, c.v * 0.26));          // can't go sideways faster than it rolls forward
-        const err = c.tOff - c.off, ACC = 105;
+        const latMax = Math.min(80 * GAME_SPEED_FACTOR, Math.max(12 * GAME_SPEED_FACTOR, c.v * 0.26)); // can't go sideways faster than it rolls forward
+        const err = c.tOff - c.off, ACC = 105 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR;
         const lim = Math.min(latMax, Math.sqrt(2 * ACC * Math.abs(err)) + 1);   // brake the sideways speed before arriving
-        const want = Math.max(-lim, Math.min(lim, err * 2.6));
+        const want = Math.max(-lim, Math.min(lim, err * 2.6 * GAME_SPEED_FACTOR));
         c.latV = (c.latV || 0) + Math.max(-ACC * dt, Math.min(ACC * dt, want - (c.latV || 0)));
         c.off += c.latV * dt;
       }
 
       const prevV = c.v;
       // Slightly higher accel when DRS is open so they actually use the straight
-      const accelCap = c.drs ? 310 : 260;
-      c.v += Math.max(-620 * dt, Math.min(accelCap * dt, t - c.v));
+      const accelCap = (c.drs ? 310 : 260) * GAME_SPEED_FACTOR;
+      c.v += Math.max(-620 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * dt, Math.min(accelCap * dt, t - c.v));
       // Hard braking leaves black rubber on the track (all cars)
-      const braking = prevV - c.v > 180 * dt && c.v > 80 && !c.pit && Math.abs(c.off || 0) < W / 2 + 8;
-      const locking = prevV - c.v > 350 * dt && c.v > 120;
+      const braking = prevV - c.v > 180 * GAME_SPEED_FACTOR * dt && c.v > 80 * GAME_SPEED_FACTOR && !c.pit && Math.abs(c.off || 0) < W / 2 + 8;
+      const locking = prevV - c.v > 350 * GAME_SPEED_FACTOR * dt && c.v > 120 * GAME_SPEED_FACTOR;
       if ((braking || locking || (c.spin > 0)) && R.t - (c._skT || 0) > 0.04) {
         c._skT = R.t;
         R.skT = R.t;
@@ -638,15 +638,15 @@ function upd(dt) {
       }
       {
         const trackWear = (R.ci != null && TRACK_WEAR[R.ci] != null) ? TRACK_WEAR[R.ci] : 1;
-        c.w = Math.min(100, c.w + (140 / (TYR[c.t].life * L / 300)) * dt * 1.4 * c.v / VT * R.weather.wear * ((R.sc || R.scPhase) ? .4 : 1) * trackWear);
+        c.w = Math.min(100, c.w + (140 / (TYR[c.t].life * L / 300)) * GAME_SPEED_FACTOR * dt * 1.4 * c.v / VT * R.weather.wear * ((R.sc || R.scPhase) ? .4 : 1) * trackWear);
       }
       {
         const cornerLoad = Math.max(0, (V[i] < VT * 0.75 ? (VT - V[i]) / VT : 0));
-        heatTyre(c, dt, c.v, cornerLoad * 90, braking, c.v > 80, !!c.pit);
+        heatTyre(c, dt, c.v, cornerLoad * 90, braking, c.v > 80 * GAME_SPEED_FACTOR, !!c.pit);
       }
       [c.x, c.y, c.a] = at(c.D, c.off);
       {   // nose points along the actual path (tangent + sideways drift), not just along the track
-        const want = c.pit || !(c.v > 20) ? 0 : Math.atan2(c.latV || 0, c.v);
+        const want = c.pit || !(c.v > 20 * GAME_SPEED_FACTOR) ? 0 : Math.atan2(c.latV || 0, c.v);
         c.hd = (c.hd || 0) + (want - (c.hd || 0)) * Math.min(1, dt * 7);
         c.offPrev = c.off;
         c.a += c.hd;

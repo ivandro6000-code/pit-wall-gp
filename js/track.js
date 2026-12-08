@@ -1,9 +1,102 @@
 /* Circuit geometry builder */
 // ── Build circuit geometry ────────────────────────────────────
+// Remove small "squiggles": a stretch where the heading keeps flipping left/right by small amounts (the
+// curvature changes sign repeatedly while never turning hard) is a wobble, not a corner. Such a stretch
+// is replaced by the straight chord between its ends (or, if it also drifts more than `maxDev` sideways,
+// smoothed hard instead). Genuine bends (constant-sign curvature or sharp turns) are never touched.
+function straightenSquiggles(X, Y, N, maxDev) {
+  const dA = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+  const hd = i => Math.atan2(Y[(i + 1) % N] - Y[i], X[(i + 1) % N] - X[i]);
+  const k = new Float64Array(N);
+  for (let i = 0; i < N; i++) k[i] = dA(hd((i + N - 1) % N), hd(i));
+  const mark = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    let flips = 0, mx = 0, last = 0;
+    for (let q = -10; q <= 10; q++) {
+      const v = k[(i + q + N) % N];
+      mx = Math.max(mx, Math.abs(v));
+      if (Math.abs(v) > 0.004) { const sg = Math.sign(v); if (last && sg !== last) flips++; last = sg; }
+    }
+    if (flips >= 2 && mx < 0.06) mark[i] = 1;
+  }
+  // grow each wobble a little so the straight piece starts/ends on calm track
+  const zone = new Uint8Array(N);
+  for (let i = 0; i < N; i++) if (mark[i]) for (let q = -6; q <= 6; q++) zone[(i + q + N) % N] = 1;
+  let zones = 0, changed = 0, maxMove = 0;
+  for (let s0 = 1; s0 < N - 1; s0++) {
+    if (!zone[s0] || zone[s0 - 1]) continue;
+    let e0 = s0; while (e0 < N - 2 && zone[e0 + 1]) e0++;
+    const s = s0 - 1, e = e0 + 1;                       // fixed end points
+    if (e - s < 4) continue;
+    const cx = X[e] - X[s], cy = Y[e] - Y[s], cl = Math.hypot(cx, cy) || 1;
+    let dev = 0, tot = 0; const cum = [0];
+    for (let q = s + 1; q <= e; q++) { tot += Math.hypot(X[q] - X[q - 1], Y[q] - Y[q - 1]); cum.push(tot); }
+    for (let q = s + 1; q < e; q++) dev = Math.max(dev, Math.abs((X[q] - X[s]) * cy - (Y[q] - Y[s]) * cx) / cl);
+    const turn = Math.abs(dA(hd(s), hd(e)));
+    zones++;
+    if (dev <= maxDev && turn <= 0.12) {                // wobble around a straight line → make it straight
+      for (let q = s + 1; q < e; q++) {
+        const u = cum[q - s] / tot, px = X[s] + cx * u, py = Y[s] + cy * u;
+        maxMove = Math.max(maxMove, Math.hypot(px - X[q], py - Y[q]));
+        X[q] = px; Y[q] = py; changed++;
+      }
+    } else {                                            // wobble on a real bend → smooth it hard, keep the bend
+      for (let pass = 0; pass < 40; pass++)
+        for (let q = s + 1; q < e; q++) {
+          const nx = X[q] * 0.5 + (X[q - 1] + X[q + 1]) * 0.25, ny = Y[q] * 0.5 + (Y[q - 1] + Y[q + 1]) * 0.25;
+          maxMove = Math.max(maxMove, Math.hypot(nx - X[q], ny - Y[q])); X[q] = nx; Y[q] = ny; changed++;
+        }
+    }
+  }
+  return { changed, zones, maxMove };
+}
+
+// Remove small loops/curls and sharp spikes the spline can leave at tight corners.
+function removeCurlsAndSpikes(X, Y, N, maxLoop) {
+  const cross = (ax, ay, bx, by, cx, cy, dx, dy) => {
+    const d1x = bx - ax, d1y = by - ay, d2x = dx - cx, d2y = dy - cy, den = d1x * d2y - d1y * d2x;
+    if (Math.abs(den) < 1e-9) return null;
+    const t = ((cx - ax) * d2y - (cy - ay) * d2x) / den, u = ((cx - ax) * d1y - (cy - ay) * d1x) / den;
+    return t > 0 && t < 1 && u > 0 && u < 1 ? [ax + d1x * t, ay + d1y * t] : null;
+  };
+  let loops = 0;
+  for (let i = 1; i < N - 3; i++) {
+    for (let j = i + 2; j < Math.min(N - 2, i + maxLoop); j++) {
+      const I = cross(X[i], Y[i], X[i + 1], Y[i + 1], X[j], Y[j], X[j + 1], Y[j + 1]);
+      if (!I) continue;
+      // path becomes  P(i) → I → P(j+1); the loop points i+1..j are re-spaced along I → P(j+1)
+      const n = j - i;
+      for (let q = 1; q <= n; q++) {
+        const u = (q - 1) / Math.max(1, n);
+        X[i + q] = I[0] + (X[j + 1] - I[0]) * u; Y[i + q] = I[1] + (Y[j + 1] - I[1]) * u;
+      }
+      loops++; break;
+    }
+  }
+  const dA = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+  const hd = i => Math.atan2(Y[(i + 1) % N] - Y[i], X[(i + 1) % N] - X[i]);
+  let spikes = 0;
+  for (let pass = 0; pass < 6; pass++) {
+    const bad = [];
+    for (let i = 2; i < N - 3; i++) if (Math.abs(dA(hd(i - 1), hd(i + 2))) > 2.0) bad.push(i);
+    if (!bad.length) break;
+    spikes = Math.max(spikes, bad.length);
+    const nx = X.slice(), ny = Y.slice();
+    for (const i of bad) for (let q = -3; q <= 3; q++) {
+      const k = i + q; if (k < 1 || k >= N - 1) continue;
+      nx[k] = X[k] * 0.5 + (X[k - 1] + X[k + 1]) * 0.25; ny[k] = Y[k] * 0.5 + (Y[k - 1] + Y[k + 1]) * 0.25;
+    }
+    for (let i = 0; i < N; i++) { X[i] = nx[i]; Y[i] = ny[i]; }
+  }
+  return { loops, spikes };
+}
+
 function build(ci) {
+  BYP = null;
   // Per-track top speed from real F1 speed traps (game units)
-  VT = Math.round((TRACK_TOP_KMH[ci] || 340) / 0.78);
+  VT = Math.round((TRACK_TOP_KMH[ci] || 340) / SPEED_KMH_PER_UNIT);
   const [, sd, ro, as, sc] = C[ci];
+  const targetLength = TRACK_LENGTH_KM[ci] * 1000 * UM * TRACK_LENGTH_FACTOR;
   let s = sd * 977 + 13;
   const r = () => (s = s * 16807 % 2147483647) / 2147483647, D = [];
   let n = 13, P = [];
@@ -38,53 +131,58 @@ function build(ci) {
   // (Original mild GPS push restored – stronger push warped Monaco / street layouts.
   //  Corner driving fixes live in near() + perpendicular wall collision instead.)
   {
-    let f0 = 23000 * sc / cum[m];
-    // Target gap in pre-scale units: enough for ~track width + barriers after scale
-    const minGapWorld = 240; // increase clearance where nearby track sections crowd each other
-    const minGap = minGapWorld / f0;
-    const arcSkip = 1200 / f0; // ignore points that are neighbours along the lap
-    const hasGPS = !!G[ci]; // real circuits: milder push so layout stays recognisable
-    const pushScale = hasGPS ? 0.35 : 0.55;
-    const iters = hasGPS ? 4 : 7;
-    for (let it = 0; it < iters; it++) {
-      // refresh arc lengths (geometry moves)
-      cum = [0];
-      for (let i = 1; i <= m; i++) {
-        const p = D[i - 1], q = D[i % m];
-        cum[i] = cum[i - 1] + Math.hypot(q[0] - p[0], q[1] - p[1]);
-      }
-      const tot = cum[m];
-      const force = new Float64Array(m * 2);
-      let moved = false;
-      for (let i = 0; i < m; i += 2) {
-        for (let j = i + 4; j < m; j += 2) {
-          let arc = Math.abs(cum[j] - cum[i]);
-          if (Math.min(arc, tot - arc) < arcSkip) continue;
-          const dx = D[j][0] - D[i][0], dy = D[j][1] - D[i][1];
-          const dist = Math.hypot(dx, dy);
-          if (dist >= minGap || dist < 1e-6) continue;
-          // Unit vector from i → j; push each side outward by half the deficit
-          const ux = dx / dist, uy = dy / dist;
-          const push = (minGap - dist) * 0.5 * pushScale;
-          force[i * 2]     -= ux * push;
-          force[i * 2 + 1] -= uy * push;
-          force[j * 2]     += ux * push;
-          force[j * 2 + 1] += uy * push;
-          moved = true;
+    const f0 = targetLength / cum[m];
+    // Required centre-line separation between non-adjacent parts of the lap: both asphalt strips plus room
+    // for a barrier between them (world units, converted to the unscaled spline space).
+    const wTrack = ((ci === 4 || ci === 5 || ci === 7 || ci === 16 || ci === 17 || ci === 21) ? 10.5 : 13) * UM;
+    const minGap = (wTrack + 110) / f0;
+    const arcSkip = 2400 / f0;               // parts of the lap closer than this along the track are neighbours
+    const SM = 10;                           // force smoothing half-window (points) → no jagged spikes
+    const maxStep = minGap * 0.06;           // never move a point more than this per iteration
+    if (ci !== 2) {                          // Suzuka's figure-8 cross-over is real – leave it alone
+      for (let it = 0; it < 60; it++) {
+        cum = [0];
+        for (let i = 1; i <= m; i++) {
+          const p = D[i - 1], q = D[i % m];
+          cum[i] = cum[i - 1] + Math.hypot(q[0] - p[0], q[1] - p[1]);
         }
-      }
-      if (!moved) break;
-      // Apply forces + light Laplacian smooth so the path stays fair
-      for (let i = 0; i < m; i++) {
-        D[i][0] += force[i * 2];
-        D[i][1] += force[i * 2 + 1];
-      }
-      for (let pass = 0; pass < 2; pass++) {
-        const tmp = D.map(p => p.slice());
+        const tot = cum[m];
+        let fx = new Float64Array(m), fy = new Float64Array(m), worst = 0;
         for (let i = 0; i < m; i++) {
-          const a = tmp[(i + m - 1) % m], b = tmp[i], c = tmp[(i + 1) % m];
-          D[i][0] = b[0] * 0.7 + (a[0] + c[0]) * 0.15;
-          D[i][1] = b[1] * 0.7 + (a[1] + c[1]) * 0.15;
+          for (let j = i + 1; j < m; j++) {
+            const arc = Math.abs(cum[j] - cum[i]);
+            if (Math.min(arc, tot - arc) < arcSkip) continue;
+            const dx = D[j][0] - D[i][0], dy = D[j][1] - D[i][1];
+            const dist = Math.hypot(dx, dy);
+            if (dist >= minGap) continue;
+            worst = Math.max(worst, minGap - dist);
+            const ux = dist > 1e-6 ? dx / dist : 1, uy = dist > 1e-6 ? dy / dist : 0;
+            const push = (minGap - dist) * 0.5;
+            fx[i] -= ux * push; fy[i] -= uy * push;
+            fx[j] += ux * push; fy[j] += uy * push;
+          }
+        }
+        if (worst < minGap * 0.04) break;        // clear enough
+        // smooth the force field along the lap (circular, two box passes ≈ triangular kernel)
+        for (let pass = 0; pass < 2; pass++) {
+          const nfx = new Float64Array(m), nfy = new Float64Array(m);
+          for (let i = 0; i < m; i++) {
+            let sx = 0, sy = 0;
+            for (let k = -SM; k <= SM; k++) { const q = (i + k + m) % m; sx += fx[q]; sy += fy[q]; }
+            nfx[i] = sx / (2 * SM + 1); nfy[i] = sy / (2 * SM + 1);
+          }
+          fx = nfx; fy = nfy;
+        }
+        for (let i = 0; i < m; i++) {
+          const mag = Math.hypot(fx[i], fy[i]);
+          const k = mag > maxStep ? maxStep / mag : 1;
+          D[i][0] += fx[i] * k; D[i][1] += fy[i] * k;
+        }
+        const tmp = D.map(p => p.slice());       // one light fairing pass
+        for (let i = 0; i < m; i++) {
+          const a_ = tmp[(i + m - 1) % m], b_ = tmp[i], c_ = tmp[(i + 1) % m];
+          D[i][0] = b_[0] * 0.8 + (a_[0] + c_[0]) * 0.1;
+          D[i][1] = b_[1] * 0.8 + (a_[1] + c_[1]) * 0.1;
         }
       }
     }
@@ -98,7 +196,7 @@ function build(ci) {
   // Track type first – fixes width & wall depth before any clearance scale
   const STREET_IDS = {4:1, 5:1, 7:1, 16:1, 17:1, 21:1}; // Jeddah, Miami, Monaco, Baku, Singapore, Las Vegas
   IS_STREET = !!STREET_IDS[ci];
-  W = IS_STREET ? 79 : 100; // fixed width – never shrink the ribbon
+  W = (IS_STREET ? 10.5 : 13) * UM; // representative real-world width, converted to game units
   // Night races (floodlights)
   const NIGHT_IDS = {3:1, 4:1, 17:1, 21:1, 22:1, 23:1}; // Bahrain, Jeddah, Singapore, Las Vegas, Qatar, Abu Dhabi
   IS_NIGHT = !!NIGHT_IDS[ci];
@@ -121,10 +219,8 @@ function build(ci) {
   if (IS_STREET) { WALL_IN = 26; WALL_OUT = 35; TYRE_ROWS = [21]; RUN_IN = 4; RUN_OUT = 32; KERB_W = 7; } // slightly more apron than pure wall
   else           { WALL_IN = 92; WALL_OUT = 98; TYRE_ROWS = [87, 78]; RUN_IN = 4; RUN_OUT = 92; KERB_W = 12; } // wide run-off (was wall at 46)
 
-  // Uniform 300% scale of the whole layout; track width W stays fixed.
-  // Parallel sections / crossovers end up 3× farther apart so walls no longer overlap,
-  // while the ribbon width (and therefore cornering feel vs barriers) is unchanged.
-  let f = 23000 * sc / cum[m] * 3;
+  // Keep the real-world track width while shortening the layout to 80% of real lap length.
+  let f = targetLength / cum[m];
   cum = cum.map(v => v * f);
   L = cum[m]; N = Math.round(L / ST); step = L / N;
 
@@ -145,6 +241,9 @@ function build(ci) {
     Y[N-1] = Y[0];
   }
 
+  CURLS = removeCurlsAndSpikes(X, Y, N, 45);
+  STRAIGHTEN = straightenSquiggles(X, Y, N, STRAIGHTEN_MAX_DEV);
+
   tx = []; ty = [];
   for (let i = 0; i < N; i++) {
     const a = (i + N - 1) % N, b = (i + 1) % N;
@@ -162,18 +261,19 @@ function build(ci) {
     const a = (i + N - 4) % N, b = (i + 4) % N;
     const an = Math.abs(Math.atan2(tx[a] * ty[b] - ty[a] * tx[b], tx[a] * tx[b] + ty[a] * ty[b]));
     const k = an / (8 * step);
-    V.push(Math.max(80, Math.min(VT, Math.sqrt(300 / Math.max(k, 1e-6)))));
+    V.push(Math.max(80 * GAME_SPEED_FACTOR,
+      Math.min(VT, Math.sqrt(300 / Math.max(k, 1e-6)) * GAME_SPEED_FACTOR)));
   }
   VRAW = V.slice(); // pure corner speed from curvature (camera uses it to spot upcoming corners)
   CAMLO = VRAW.slice().sort((a, b) => a - b)[Math.floor(N * .05)]; // this circuit's slow-corner speed (5th percentile)
   // Speed envelope uses ~2 s full-brake stops (matches BRAKE.low/aero). 2*a ≈ 500 → a ≈ 250 u/s².
   for (let i = 2 * N - 1; i >= 0; i--) {
     const a = i % N, b = (a + 1) % N;
-    V[a] = Math.min(V[a], Math.sqrt(V[b] * V[b] + 500 * step));
+    V[a] = Math.min(V[a], Math.sqrt(V[b] * V[b] + 500 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * step));
   }
   for (let i = 0; i < 2 * N; i++) {
     const a = i % N, b = (a + 1) % N;
-    V[b] = Math.min(V[b], Math.sqrt(V[a] * V[a] + 380 * step));
+    V[b] = Math.min(V[b], Math.sqrt(V[a] * V[a] + 380 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * step));
   }
 
   // Racing line for the AI: outside on entry, apex on the inside, outside again on exit.
@@ -340,6 +440,40 @@ function build(ci) {
         if (prev === i - 1 && RUN_T[i - 1] === ty_ && RUN_S[i - 1] === RUN_S[i]) RPT.lineTo(px, py);
         else RPT.moveTo(px, py);
         prev = i;
+      }
+
+      // MONZA – 2nd road: a dedicated bypass that skips the WHOLE first chicane (Variante del Rettifilo).
+      // The LONG escape road: it leaves the track in the braking zone on the outside of turn 1, runs straight on past
+      // BOTH parts of the chicane (smooth cubic, tangent to the track at both ends) and rejoins after the exit. Surface = tarmac, speed limited (see BYPASS_MAX_SPEED).
+      if (ci === 15) {
+        const a = (bestI - 18 + N) % N, b = (bestI + 44 + N) % N;
+        const Ax = X[a], Ay = Y[a], Bx = X[b], By = Y[b];
+        const k = Math.hypot(Bx - Ax, By - Ay) * 0.34;
+        const c1x = Ax + tx[a] * k, c1y = Ay + ty[a] * k, c2x = Bx - tx[b] * k, c2y = By - ty[b] * k;
+        const SEG = 120, pts = [];
+        for (let u = 0; u <= SEG; u++) {
+          const t = u / SEG, v = 1 - t;
+          pts.push([
+            v * v * v * Ax + 3 * v * v * t * c1x + 3 * v * t * t * c2x + t * t * t * Bx,
+            v * v * v * Ay + 3 * v * v * t * c1y + 3 * v * t * t * c2y + t * t * t * By
+          ]);
+        }
+        BYP = { a, b, n: (b - a + N) % N, pts, hw: W * 0.34 };
+        // Make room for the road: raise the car-centre limit on the side where the road lies, per nearest sample.
+        for (const p of pts) {
+          let jn = a, bd = 1e18;
+          for (let q = -10; q <= BYP.n + 10; q++) {
+            const j = (a + q + N) % N, d2 = (p[0] - X[j]) ** 2 + (p[1] - Y[j]) ** 2;
+            if (d2 < bd) { bd = d2; jn = j; }
+          }
+          for (let dj = -3; dj <= 3; dj++) {
+            const j = (jn + dj + N) % N;
+            const off = (p[0] - X[j]) * -ty[j] + (p[1] - Y[j]) * tx[j];
+            const need = Math.abs(off) + BYP.hw + 8 - W / 2;
+            const A = off >= 0 ? LIM_P : LIM_N;
+            if (need > A[j]) A[j] = need;
+          }
+        }
       }
     }
   }

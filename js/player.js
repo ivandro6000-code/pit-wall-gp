@@ -98,7 +98,7 @@ function drive(dt) {
     }
 
     // Slow zone covers the full garage strip; only entry/exit allow higher speed
-    const speed = (m.pitT < 0.14 || m.pitT > 0.88) ? 150 : 80;
+    const speed = ((m.pitT < 0.14 || m.pitT > 0.88) ? 150 : 80) * GAME_SPEED_FACTOR;
     m.pitT += dt * speed / PLEN;
     if (m.pitT >= 1) { exitPit(); return; }
     const p = pitAt(m.pitT);
@@ -109,8 +109,10 @@ function drive(dt) {
 
     // Stop only at YOUR team's garage
     const boxT = myBoxFrac();
-    if (!m.pitStopped && !m.pitDone && !m.servingDT && m.pitT >= boxT - 0.02 && m.pitT < boxT + 0.05) {
+    if (!m.pitStopped && !m.pitDone && !m.servingDT && m.pitT >= boxT && m.pitT < boxT + 0.05) {
       m.pitStopped = true;
+      m.pitT = boxT;                                    // stop exactly on the box centre
+      { const bp = pitAt(boxT); m.x = bp[0]; m.y = bp[1]; m.a = bp[2]; }
       m.vx = m.vy = 0;
       m.v = 0;
       if (m.sgPen > 0) {
@@ -191,45 +193,55 @@ function drive(dt) {
   // Steering: slower when cold, front-wing damaged, or in dirty air
   // Milder speed falloff so the car still rotates at race pace
   // Steering wheel → front wheel angle (rate limited, self-centres), then bicycle-model yaw
-  const lock = steerLock(fw) * zfx.steerMul * dirty * (1 - 0.25 * coldU + 0.1 * hotU);
-  const tgtSteer = st * lock;
+  // Real-F1 style: the road-wheel lock is limited by (a) the mechanical rack limit and (b) what the tyres can
+  // actually use at this speed. The grip-limited angle is the kinematic angle that produces exactly yawMax
+  // (tan δ = yaw·WB / v), so it falls ~1/v: big wheel angles in hairpins, a few degrees at high speed.
+  const lowSpeedSteer = lowSpeedSteerMultiplier(fw);
+  const gripAcc = 1.22 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * lowSpeedSteer * latBase(fw) * T.g * gripMul * (1 - 0.20 * coldU - 0.10 * hotU) *
+    (0.62 * zfx.frontGrip * dirty + 0.38 * zfx.rearGrip) * (on || sf === 2 ? 1 : 0.45) * (1 - STEER_BRAKE_GRIP_LOSS * m.brk);
+  const yawMax = gripAcc / Math.max(34 * GAME_SPEED_FACTOR, Math.abs(fw) * 0.95);
+  const yawK = (.82 + .12 * f) * gripMul * zfx.frontGrip * dirty;
+  const gripLock = Math.atan(yawMax * WB_EFF / (Math.max(Math.abs(fw), 1) * Math.max(yawK, 0.05)));
+  const lock = Math.min(STEER_LOCK_MAX * lowSpeedSteer, STEER_OVERLOCK * gripLock) * zfx.steerMul * (1 - 0.25 * coldU + 0.1 * hotU);
+  // Keyboard → progressive "wheel" input (a real wheel is analogue): ramps in, self-centres a bit faster.
+  const stTgt = Math.max(-1, Math.min(1, st));
+  const inRate = (Math.abs(stTgt) > Math.abs(m.stIn || 0) && stTgt * (m.stIn || 0) >= 0 ? STEER_INPUT_RAMP : STEER_INPUT_RELEASE) * dt;
+  m.stIn = (m.stIn || 0) + Math.max(-inRate, Math.min(inRate, stTgt - (m.stIn || 0)));
+  const tgtSteer = m.stIn * lock;
   const sRate = (Math.abs(tgtSteer) > Math.abs(m.steer || 0) && tgtSteer * (m.steer || 0) >= 0 ? 2.6 : 4.2) * dt;
   m.steer = (m.steer || 0) + Math.max(-sRate, Math.min(sRate, tgtSteer - (m.steer || 0)));
   // Bias toward front grip so the car pushes (understeers) before the rear steps out
-  const gripAcc = 1.22 * latBase(fw) * T.g * gripMul * (1 - 0.20 * coldU - 0.10 * hotU) *
-    (0.62 * zfx.frontGrip * dirty + 0.38 * zfx.rearGrip) * (on || sf === 2 ? 1 : 0.45) * (1 - 0.12 * m.brk);
-  // Tighter yaw limit → more understeer when you ask for too much rotation
-  const yawMax = gripAcc / Math.max(34, Math.abs(fw) * 0.95);
-  let yaw = (fw / WB_EFF) * Math.tan(m.steer) * (.82 + .12 * f) * gripMul * zfx.frontGrip * dirty;
+  // Over-driving the grip-limited angle (up to STEER_OVERLOCK) is clamped here → understeer / push
+  let yaw = (fw / WB_EFF) * Math.tan(m.steer) * yawK;
   if (Math.abs(yaw) > yawMax) {
     yaw = Math.sign(yaw) * yawMax;
     m.under = (m.under || 0) + dt;
     if (m.under > 0.55 && !(m.underNoteT > R.t)) { tlNote('⚠️ UNDERSTEER – brake earlier / less lock'); m.underNoteT = R.t + 6; }
   } else m.under = 0;
   m.a += yaw * dt +
-         m.dmg * .0012 * dt * Math.min(1, Math.abs(fw) / 100) +
-         zfx.pull * dt * Math.min(1, Math.abs(fw) / 120); // damaged sidepod pulls the car
+         m.dmg * .0012 * dt * Math.min(1, Math.abs(fw) / (100 * GAME_SPEED_FACTOR)) +
+         zfx.pull * dt * Math.min(1, Math.abs(fw) / (120 * GAME_SPEED_FACTOR)); // damaged sidepod pulls the car
 
   // Slicks in the rain: twitchy rear, oversteer, and a spin if you push it. Flat tyre: pulls to one side
   if (m.spinT > 0) {
     m.spinT -= dt; m.a += m.spinDir * 7 * dt;
-    m.vx *= Math.exp(-dt * 1.6); m.vy *= Math.exp(-dt * 1.6);
+    m.vx *= Math.exp(-dt * 1.6 * GAME_SPEED_FACTOR); m.vy *= Math.exp(-dt * 1.6 * GAME_SPEED_FACTOR);
   } else {
-    if (sl > 0 && ok && m.v > 60) {
+    if (sl > 0 && ok && m.v > 60 * GAME_SPEED_FACTOR) {
       // Twitch scales with slip; inters (low slip) barely twitch, slicks spin easily
-      m.a += (Math.sin(R.t * 7.3) + Math.sin(R.t * 3.1 + 1)) * sl * .45 * (k.up ? 1 : .3) * dt * Math.min(1, fw / 120);
-      m.a += st * sl * .65 * dt * Math.min(1, fw / 220);
-      if (sl > 0.25 && Math.random() < sl * .22 * dt * (Math.abs(st) * fw / 250 + (k.up ? .2 : 0))) {
+      m.a += (Math.sin(R.t * 7.3) + Math.sin(R.t * 3.1 + 1)) * sl * .45 * (k.up ? 1 : .3) * dt * Math.min(1, fw / (120 * GAME_SPEED_FACTOR));
+      m.a += st * sl * .65 * dt * Math.min(1, fw / (220 * GAME_SPEED_FACTOR));
+      if (sl > 0.25 && Math.random() < sl * .22 * dt * (Math.abs(st) * fw / (250 * GAME_SPEED_FACTOR) + (k.up ? .2 : 0))) {
         m.spinT = .9; m.spinDir = st || (Math.random() < .5 ? 1 : -1);
         tlNote(TYR[m.t].wet ? '💦 SLIDE – too much in the wet' : '💥 SPIN – slicks in the rain!');
       }
     }
     // Overheated rears can snap if you ask for too much yaw
-    if (hotU > 0.4 && ok && Math.abs(st) && m.v > 120 && Math.random() < hotU * 0.12 * dt * Math.abs(st)) {
+    if (hotU > 0.4 && ok && Math.abs(st) && m.v > 120 * GAME_SPEED_FACTOR && Math.random() < hotU * 0.12 * dt * Math.abs(st)) {
       m.spinT = 0.55; m.spinDir = st;
       tlNote('🔥 SNAP OVERSTEER – tyres too hot');
     }
-    if (m.punc && ok) m.a += m.pside * .35 * dt * Math.min(1, Math.abs(fw) / 100);
+    if (m.punc && ok) m.a += m.pside * .35 * dt * Math.min(1, Math.abs(fw) / (100 * GAME_SPEED_FACTOR));
   }
 
   fx = Math.cos(m.a); fy = Math.sin(m.a);
@@ -245,20 +257,20 @@ function drive(dt) {
     const dirYaw = Math.sign(m.steer || st || 1);
     let kick = 0;                                         // extra yaw rate (rad/s) when the rear steps out
     // 1) Power oversteer: reduced – needs more throttle + less rear grip before it steps out
-    if (ok && m.thr > 0.70 && steerAmt > 0.35 && spd < 280 && spd > 30) {
-      const over = m.thr * steerAmt * Math.max(0, 1 - spd / 280) * Math.max(0, 1.05 - rg);
+    if (ok && m.thr > 0.70 && steerAmt > 0.35 && spd < 280 * GAME_SPEED_FACTOR && spd > 30 * GAME_SPEED_FACTOR) {
+      const over = m.thr * steerAmt * Math.max(0, 1 - spd / (280 * GAME_SPEED_FACTOR)) * Math.max(0, 1.05 - rg);
       if (over > 0.32) { kick += dirYaw * (over - 0.32) * 2.0; if (!(m.pwrNoteT > R.t)) { tlNote('⚠️ OVERSTEER – too much throttle, ease the power'); m.pwrNoteT = R.t + 7; } }
     }
     // 2) Lifting or braking mid-corner (snap oversteer) – less sensitive
     const lift = ((m.prevThr || 0) - m.thr) / Math.max(dt, 1e-3);
     m.prevThr = m.thr;
-    if (!(m.looseT > 0) && !(m.looseCD > R.t) && ok && spd > 190 && steerAmt > 0.4 && (lift > 8 || m.brk > 0.75)) { m.looseT = 0.55; m.looseCD = R.t + 1.8; }
+    if (!(m.looseT > 0) && !(m.looseCD > R.t) && ok && spd > 190 * GAME_SPEED_FACTOR && steerAmt > 0.4 && (lift > 8 || m.brk > 0.75)) { m.looseT = 0.55; m.looseCD = R.t + 1.8; }
     // 3) Kerbs unload a wheel – rarer / milder
-    if (!(m.looseT > 0) && !(m.looseCD > R.t) && sf === 2 && spd > 220 && steerAmt > 0.4 && Math.random() < 0.28 * dt) { m.looseT = 0.4; m.looseCD = R.t + 2.2; }
+    if (!(m.looseT > 0) && !(m.looseCD > R.t) && sf === 2 && spd > 220 * GAME_SPEED_FACTOR && steerAmt > 0.4 && Math.random() < 0.28 * dt) { m.looseT = 0.4; m.looseCD = R.t + 2.2; }
     if (m.looseT > 0) { m.looseT -= dt; kick += dirYaw * 0.9 * (m.looseT / 0.55) * Math.max(0.2, 1.2 - rg); }
     // 4) Rain: sudden aquaplaning drift – the car slides sideways while grip is gone
-    if (R.wxIdx >= 1 && on && spd > 140 && !(m.driftT > 0) && !(m.spinT > 0) && !R.sc && !R.scPhase) {
-      const rate = R.wxIdx * 0.05 * (spd / 300) * (1 + 3 * sl) * (T.wet ? 0.7 : 1);
+    if (R.wxIdx >= 1 && on && spd > 140 * GAME_SPEED_FACTOR && !(m.driftT > 0) && !(m.spinT > 0) && !R.sc && !R.scPhase) {
+      const rate = R.wxIdx * 0.05 * (spd / (300 * GAME_SPEED_FACTOR)) * (1 + 3 * sl) * (T.wet ? 0.7 : 1);
       if (Math.random() < rate * dt) {
         m.driftT = 0.9 + Math.random() * 0.8; m.driftDir = Math.random() < 0.5 ? -1 : 1;
         tlNote('💧 AQUAPLANING – car is drifting, ease off and counter-steer');
@@ -272,7 +284,7 @@ function drive(dt) {
     const slipA = Math.atan2(lat, Math.max(30, spd));
     m.slipA = slipA;
     const counter = st * Math.sign(slipA) > 0;
-    if (spd > 110 && Math.abs(slipA) > 0.7 && !(m.spinT > 0) && ok) {
+    if (spd > 110 * GAME_SPEED_FACTOR && Math.abs(slipA) > 0.7 && !(m.spinT > 0) && ok) {
       m.badSlipT = (m.badSlipT || 0) + dt * (counter ? -2 : 1);
       if (m.badSlipT > 0.18) { m.spinT = 1.0; m.spinDir = -Math.sign(slipA); m.badSlipT = 0; tlNote('🌀 SPIN – lost the rear'); }
     } else m.badSlipT = Math.max(0, (m.badSlipT || 0) - dt);
@@ -287,7 +299,7 @@ function drive(dt) {
   // Drive force limited by rear grip (cold / wet / worn / rear damage = wheelspin feel)
   const driveGrip = Math.max(0.45, gripMul * T.g * (1 - 0.25 * coldU) * zfx.rearGrip);
   // Base power (no ERS) is used for drag so deploying ERS actually raises top speed
-  const basePower = 310 * T.p * (.72 + .28 * f) * (1 - .004 * m.dmg) * driveGrip * zfx.driveMul * surfK * (m.punc ? 0.55 : 1);
+  const basePower = 310 * GAME_SPEED_FACTOR * T.p * (.72 + .28 * f) * (1 - .004 * m.dmg) * driveGrip * zfx.driveMul * surfK * (m.punc ? 0.55 : 1);
   const power = basePower * ersBoost;
   if (ok) fw += power * m.thr * (1 - m.brk) * dt;
   // Aero drag ~ v². Tuned so full-throttle + DRS asymptotes near this track's real F1 top speed.
@@ -295,62 +307,71 @@ function drive(dt) {
   // dragK uses basePower so ERS is a real push at high speed instead of cancelling itself.
   const vRef = Math.max(80, VT * zfx.topMul * (0.94 + 0.06 * dirty) * (0.97 + 0.03 * tg));
   const dragK = (basePower * 0.92) / (vRef * vRef) * zfx.dragMul * (m.drs ? 0.78 : 1.0);
-  fw -= fw * Math.abs(fw) * dragK * dt * (1 - 0.7 * (m.brk || 0));   // on the brakes, the brakes dominate
+  const aeroDrag = fw * Math.abs(fw) * dragK;
+  fw -= aeroDrag * dt * (1 - 0.7 * (m.brk || 0));   // on the brakes, the brakes dominate
   if (m.brk > 0 && fw > 0) {
     // Braking force = tyre grip + aero downforce. Downforce grows with v², so a car at
     // 300 km/h brakes far harder than one at 60 km/h, which needs a real distance to stop.
-    const vr = Math.min(1.3, fw / 385);   // 385 u/s = 300 km/h, same on every track
-    let dec = BRAKE.low + BRAKE.aero * vr * vr;
+    const vr = Math.min(1.3, fw / (385 * GAME_SPEED_FACTOR));
+    // Restore the aero drag removed above as brake pressure rises, preserving the target stop times.
+    let dec = Math.max(0, BRAKE.low + BRAKE.aero * vr * vr - 0.3 * aeroDrag) * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR;
     dec *= Math.min(1.1, T.g * gripMul * (.6 + .4 * f));          // wet / cold / worn tyres brake worse
     dec *= (on || sf === 2) ? 1 : .5;                              // off the tarmac = less bite
     dec *= 1 - BRAKE.turn * Math.abs(st);                          // friction circle: braking while turning
     dec *= 1 - .003 * Math.min(60, m.dmg || 0);                    // damage hurts brakes a little
     fw = Math.max(0, fw - dec * m.brk * dt);
   }
-  if (!on) fw -= fw * [1.3, 2.6, .35][sf] * dt;
-  if (sf === 1 && fw > 110) fw = Math.max(110, fw - 900 * dt);   // gravel / sand: you crawl
+  m.onByp = onBypass(m);
+  if (m.onByp) {   // escape road: tarmac grip, but you must not gain time on the chicane
+    const cap = BYPASS_MAX_SPEED * GAME_SPEED_FACTOR;
+    if (fw > cap) fw = Math.max(cap, fw - 1200 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * dt);
+    if (!m.bypNote && ok) { m.bypNote = true; tlNote('🛣️ BYPASS ROAD – speed limited, rejoin safely'); }
+  } else m.bypNote = false;
+  if (!on && !m.onByp) fw -= fw * [1.3, 2.6, .35][sf] * dt;
+  if (sf === 1 && fw > 110 * GAME_SPEED_FACTOR) fw = Math.max(110 * GAME_SPEED_FACTOR, fw - 900 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * dt);   // gravel / sand: you crawl
 
   // Flag / SC / local yellow speed limits
   if (R.flag === 4) {
     // Red flag – come to a stop
-    fw = Math.max(0, fw - 900 * dt);
+    fw = Math.max(0, fw - 900 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * dt);
   } else if (R.scPhase === 'vsc') {
     // VSC delta – slower than race, faster than full SC
-    if (fw > 195) fw = Math.max(195, fw - 750 * dt);
+    if (fw > 195 * GAME_SPEED_FACTOR) fw = Math.max(195 * GAME_SPEED_FACTOR, fw - 750 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * dt);
   } else if (R.flag === 1 || R.scPhase === 'yellow') {
     // Full-course yellow – no racing, slow down
-    if (fw > 160) fw = Math.max(160, fw - 900 * dt);
+    if (fw > 160 * GAME_SPEED_FACTOR) fw = Math.max(160 * GAME_SPEED_FACTOR, fw - 900 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * dt);
   } else if (R.sc || R.scPhase === 'track' || R.scPhase === 'pit') {
     const a = ahead(m), gp = a ? a.D - m.D : 999;
-    const cap = gp < 400 ? Math.max(25, Math.min(260, a.v + (gp - 70) * 1.2)) : (R.scPhase === 'pit' || (a && gp < L * .8) ? 260 : 165);
-    if (fw > cap) fw = Math.max(cap, fw - 1200 * dt);
+    const cap = gp < 400 ? Math.max(25 * GAME_SPEED_FACTOR, Math.min(260 * GAME_SPEED_FACTOR, a.v + (gp - 70) * 1.2)) : (R.scPhase === 'pit' || (a && gp < L * .8) ? 260 : 165) * GAME_SPEED_FACTOR;
+    if (fw > cap) fw = Math.max(cap, fw - 1200 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * dt);
   } else if (localY) {
     // Local yellow – lift in the debris zone, no overtaking through it
-    if (fw > 200) fw = Math.max(200, fw - 700 * dt);
+    if (fw > 200 * GAME_SPEED_FACTOR) fw = Math.max(200 * GAME_SPEED_FACTOR, fw - 700 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * dt);
   }
   // Lateral grip ceiling – front-biased so the car understeers before oversteering
-  const latGrip = (m.driftK == null ? 1 : m.driftK) * (on || sf === 2 ? 9.0 : 4.0) * (.55 + .45 * f) * T.g * gripMul *
+  const latGrip = GAME_SPEED_FACTOR * (m.driftK == null ? 1 : m.driftK) * (on || sf === 2 ? 9.0 : 4.0) * (.55 + .45 * f) * T.g * gripMul *
     (1 - 0.20 * coldU - 0.08 * hotU) * (0.62 * zfx.frontGrip * dirty + 0.38 * zfx.rearGrip);
   // Cornering grip: trail-braking allowed; heavy combined load still scrubs
   {
     const aero = Math.abs(fw);
-    let aMax = latBase(aero) * T.g * gripMul * (1 - 0.20 * coldU - 0.10 * hotU) *
+    let aMax = latBase(aero) * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * T.g * gripMul * (1 - 0.20 * coldU - 0.10 * hotU) *
       (0.62 * zfx.frontGrip * dirty + 0.38 * zfx.rearGrip) * (on || sf === 2 ? 1 : 0.45) * (m.driftK == null ? 1 : m.driftK) * (m.looseT > 0 ? 0.80 : 1);
-    if (aero > 80) aMax *= 1 - 0.14 * m.brk;           // more friction-circle loss while braking → understeer on entry
+    aMax *= LAT_GRIP_MARGIN;                           // the yaw limit (yawMax) asks for ≈1.22× base grip: keep the slide threshold above it
+    if (aero > 80) aMax *= 1 - STEER_BRAKE_GRIP_LOSS * m.brk;   // same loss as in yawMax → trail-braking stays gripped
     if (ok && k.up && aero < 150) aMax *= 0.93;       // milder power-on oversteer
     const want = Math.abs(lat) * (1 - Math.exp(-dt * latGrip));
     const cut = Math.min(want, aMax * dt);
     lat -= Math.sign(lat) * cut;
     m.slide = Math.abs(lat);
-    if (want > aMax * dt && Math.abs(lat) > 38) fw -= fw * 0.40 * dt;
+    if (want > aMax * dt && Math.abs(lat) > 38 * GAME_SPEED_FACTOR) fw -= fw * 0.40 * dt;
   }
   // Soft clamp
-  const maxLat = 170 * T.g * gripMul * (1 - 0.25 * coldU);
+  const maxLat = 170 * GAME_SPEED_FACTOR * T.g * gripMul * (1 - 0.25 * coldU);
   if (Math.abs(lat) > maxLat) lat *= maxLat / Math.abs(lat);
 
   const w0 = m.w;
   const trackWear = (R.ci != null && TRACK_WEAR[R.ci] != null) ? TRACK_WEAR[R.ci] : 1;
-  m.w = Math.min(100, m.w + (140 / (T.life * L / 300)) * dt * (1.2 * Math.abs(fw) / VT + Math.abs(lat) / 220) * wx.wear *
+  m.w = Math.min(100, m.w + (140 / (T.life * L / 300)) * GAME_SPEED_FACTOR * dt * (1.2 * Math.abs(fw) / VT + Math.abs(lat) / 220) * wx.wear *
          ((R.sc || R.scPhase) ? .4 : 1) * (R.wxIdx === 0 && T.wet ? 2.2 : 1) * trackWear);
   { // fronts wear on the brakes, rears on the throttle, the outside tyres in corners
     const dw = m.w - w0, ld = [[1, 1], [1, -1], [0, 1], [0, -1]];
@@ -367,8 +388,8 @@ function drive(dt) {
   m.x += m.vx * dt;
   m.y += m.vy * dt;
   { // Tyre traces: slides, spins, heavy braking, and dirt tracks when off the tarmac
-    const lock = m.brk > .6 && fw > 230 && on, slide = Math.abs(lat) > 30, spin = m.spinT > 0 || (sl > 0 && Math.abs(lat) > 40);
-    const dirt = !on && sf !== 2 && fw > 30;
+    const lock = m.brk > .6 && fw > 230 * GAME_SPEED_FACTOR && on, slide = Math.abs(lat) > 30 * GAME_SPEED_FACTOR, spin = m.spinT > 0 || (sl > 0 && Math.abs(lat) > 40 * GAME_SPEED_FACTOR);
+    const dirt = !on && sf !== 2 && fw > 30 * GAME_SPEED_FACTOR;
     if ((lock || slide || spin || dirt) && R.t - R.skT > .03) {
       R.skT = R.t; R.skids.push([m.x, m.y, m.a, R.t, dirt ? (sf === 1 ? 2 : 1) : 0]);
       if (R.skids.length > 2500) R.skids.shift();
@@ -422,7 +443,7 @@ function drive(dt) {
   }
 
   // Gravel / sand: scrape off small debris when sliding hard off-track
-  if (m.surf === 1 && m.v > 70 && Math.random() < 0.08 * dt * (m.v / 100) && R.t - (m._debT || 0) > 1.2) {
+  if (m.surf === 1 && m.v > 70 * GAME_SPEED_FACTOR && Math.random() < 0.08 * dt * (m.v / (100 * GAME_SPEED_FACTOR)) && R.t - (m._debT || 0) > 1.2) {
     m._debT = R.t;
     spawnDebris(m.x, m.y, m.a + Math.PI, 2 + (Math.random() * 3 | 0), m.v * 0.25, Math.random() < 0.25);
   }
@@ -575,7 +596,7 @@ function drive(dt) {
   const i = m.pi;
   // Start/finish crossings: first pass only arms timing (grid → lap 1). Later passes add a lap.
   // Never +1 lapN on the opening start-line cross — that put you a full lap ahead in the order.
-  const canCross = R.go && !m.inPit && !m.garage && m.v > 20 && (R.mode !== 'race' || R.t > 0.8);
+  const canCross = R.go && !m.inPit && !m.garage && m.v > 20 * GAME_SPEED_FACTOR && (R.mode !== 'race' || R.t > 0.8);
   if (canCross && m.prev > N * .75 && i < N * .25) {
     if (!m.crossedStart) {
       m.crossedStart = true;
@@ -605,10 +626,10 @@ function drive(dt) {
 
   // Track limits: all four wheels over the white line
   const racing = !R.sc && !R.scPhase && R.flag !== 1 && R.flag !== 4;
-  const out = Math.abs(m.off) > W / 2 + 14;
+  const out = Math.abs(m.off) > W / 2 + 14 && !m.onByp;
   if (!out) m.tlOut = false;
   else if (!racing || R.pitReq || m.fin || m.dnf) m.tlOut = true;
-  else if (!m.tlOut && m.v > 60) {
+  else if (!m.tlOut && m.v > 60 * GAME_SPEED_FACTOR) {
     m.tlOut = true; m.tl++; m.lapBad = true;
     if (m.tl <= 2) tlNote('TRACK LIMITS – warning ' + m.tl + '/3 · lap time deleted');
     else if (m.tl == 3) tlNote('⚑ BLACK & WHITE FLAG – next breach = +5s');

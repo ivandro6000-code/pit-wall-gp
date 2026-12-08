@@ -74,6 +74,17 @@ function drawKerbs(kw) {
 // Continuous wall on permanent circuits, drawn where the collision actually stops the car.
 // Left open along the pit lane so the entry / exit roads are not walled off.
 let WALL_CACHE = null;
+function drawBypass() {
+  if (!BYP) return;
+  const path = new Path2D();
+  BYP.pts.forEach((p, i) => i ? path.lineTo(p[0], p[1]) : path.moveTo(p[0], p[1]));
+  g.save();
+  g.lineJoin = 'round'; g.lineCap = 'butt'; g.setLineDash([]);
+  g.lineWidth = BYP.hw * 2 + 8;  g.strokeStyle = IS_NIGHT ? '#9aa0aa' : '#c8ccd4'; g.stroke(path);   // white edge lines
+  g.lineWidth = BYP.hw * 2;      g.strokeStyle = IS_NIGHT ? '#2e3038' : '#44474f'; g.stroke(path);   // asphalt
+  g.lineWidth = 3; g.setLineDash([16, 20]); g.strokeStyle = '#e8c547'; g.stroke(path);               // dashed centre line
+  g.restore();
+}
 function drawWalls() {
   if (IS_STREET || !N) return;
   const d = W / 2 + (WALL_IN + WALL_OUT) / 2;
@@ -214,6 +225,7 @@ function draw() {
     g.lineWidth = RUN_OUT - RUN_IN; g.lineJoin = 'round';
     // Paved run-off uses a lighter asphalt shade than the track surface.
     g.strokeStyle = IS_NIGHT ? '#50545e' : '#575b65'; g.stroke(RPT);
+    drawBypass();
     drawWalls();
     drawKerbs(KERB_W);
     g.lineJoin = 'round';
@@ -351,10 +363,11 @@ function draw() {
       g.restore();
     }
   }
-  if (PIT_BOX_IDX < PPx.length) {
+  if (PPx.length > 1) {
+    const bp = pitAt(myBoxFrac());                       // YOUR team's box – where the car actually stops
     g.save();
-    g.translate(PPx[PIT_BOX_IDX], PPy[PIT_BOX_IDX]);
-    g.rotate(Math.atan2(ty[0], tx[0]));
+    g.translate(bp[0], bp[1]);
+    g.rotate(bp[2]);
     g.strokeStyle = R.pitReq && Math.floor(Date.now() / 250) % 2 ? '#f55' : '#ff0';
     g.lineWidth = 2;
     g.strokeRect(-32, -26, 64, 52);
@@ -590,11 +603,11 @@ function draw() {
     // Lap 1 until you've completed a full racing lap (D reaches L)
     const lapShow = Math.min(R.laps, Math.max(1, Math.floor(Math.max(0, m.D) / L) + 1));
     if (!R.go) g.fillText(R.formation ? tr('formationLap') : tr('gridSoon'), 16, 58);
-    else g.fillText(tr('lap') + ' ' + lapShow + '/' + R.laps + '   ' + Math.round(m.v * .78) + ' km/h', 16, 58);
+    else g.fillText(tr('lap') + ' ' + lapShow + '/' + R.laps + '   ' + Math.round(m.v * SPEED_KMH_PER_UNIT) + ' km/h', 16, 58);
   }
   else {
     const mm = Math.floor(Math.max(0, R.sessT) / 60), ss = Math.floor(Math.max(0, R.sessT) % 60);
-    g.fillText((R.mode === 'quali' ? tr('qualifying') : tr('practice')) + ' ' + mm + ':' + (ss < 10 ? '0' : '') + ss + '   ' + Math.round(m.v * .78) + ' km/h', 16, 58);
+    g.fillText((R.mode === 'quali' ? tr('qualifying') : tr('practice')) + ' ' + mm + ':' + (ss < 10 ? '0' : '') + ss + '   ' + Math.round(m.v * SPEED_KMH_PER_UNIT) + ' km/h', 16, 58);
   }
 
   g.fillStyle = R.weather.icon === '☀️' ? '#ff0' : '#6ab0ff';
@@ -840,7 +853,7 @@ function draw() {
     : m.localY ? '🟡 LOCAL YELLOW – debris ahead, lift and no overtaking in this zone'
     : R.flag === 3 || (R.flag > 0 && R.flag < 3) ? '🟢 GREEN FLAG – racing resumes'
     : m.surf === 1 ? (IS_SAND ? '🏜️ SAND TRAP – you will lose a lot of time' : '🪨 GRAVEL TRAP – you will lose a lot of time')
-    : slip(m.t) > .3 && m.v > 40 ? '🌧️ SLIPPING – wrong tyres for the rain, press P to pit for Inters/Wets'
+    : slip(m.t) > .3 && m.v > 40 * GAME_SPEED_FACTOR ? '🌧️ SLIPPING – wrong tyres for the rain, press P to pit for Inters/Wets'
     : m.tyreT < TWIN[m.t][0] ? '❄️ TYRES COLD – less grip until they come up to temperature'
     : m.tyreT > TWIN[m.t][1] ? '🔥 TYRES HOT – blistering, ease off or you lose the stint'
     : R.pitReq || m.dtPen ? 'PIT ARMED – drive into the pit lane (auto entry at the gate)'

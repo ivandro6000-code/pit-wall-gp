@@ -160,7 +160,16 @@ const WX = [
 
 let W = 100; // track width – narrowed on cramped circuits
 const ST = 20, PN = 95; // PN = pit lane half-length in track samples (longer so all boxes sit in the limit zone)
-// Real F1 peak speed-trap figures (km/h, recent seasons) → game units via / 0.78 (HUD scale)
+// Keep car pace at the original 1× simulation scale.
+const GAME_SPEED_FACTOR = 1;
+const SPEED_KMH_PER_UNIT = 0.78;
+const TRACK_LENGTH_FACTOR = 0.64;   // was 0.8 → tracks 20% smaller
+const TRACK_LENGTH_KM = [
+  5.278, 5.451, 5.807, 5.412, 6.174, 5.412, 4.909, 3.337, 4.657, 4.361,
+  4.318, 5.891, 7.004, 4.381, 4.259, 5.793, 6.003, 4.940, 5.513, 4.304,
+  4.309, 6.201, 5.419, 5.281, 4.653, 5.338, 4.574, 5.842, 5.474, 5.543
+]; // Real-world lap lengths in the same order as C[].
+// Real F1 peak speed-trap figures (km/h, recent seasons) → game units.
 // Indexed like C[] circuit list
 const TRACK_TOP_KMH = [
   330, // 0 Australia
@@ -194,15 +203,15 @@ const TRACK_TOP_KMH = [
   330, // 28 Madrid
   330  // 29 Sepang
 ];
-const VIEW_SCALE = 2; // camera zoom: bigger track & cars
+const VIEW_SCALE = 2.4; // camera zoom (was 2 → image +20%)
 let VT = 450; // set per track in build() from TRACK_TOP_KMH
 
 // Braking model (game units). Force = low + aero * (v/VT)^2, scaled by grip, then ramped by pedal pressure.
 // Calibrated so top-speed braking is comparable to the AI's profile, while low-speed braking is gentle.
 const BRAKE = {
-  // Tuned so full brake from top speed takes ~2.0 s (was ~1.0 s with the old 130/680 pair).
-  low: 84,      // u/s² from mechanical grip alone   (fitted: 300→100 km/h ≈ 2.0 s, 300→0 ≈ 3.5 s)
-  aero: 45,     // extra u/s² at 300 km/h from downforce
+  // Dry, healthy-car target: 300→100 km/h in 2.0 s and 300→0 in 3.5 s at full pressure.
+  low: 81.74,   // u/s² from mechanical grip alone
+  aero: 104.50, // extra u/s² at 300 km/h from downforce
   ramp: .10,    // s for the pedal to reach full pressure
   release: .06, // s to come fully off the pedal
   tipIn: .12,   // s for throttle to build to 100%

@@ -253,7 +253,7 @@ function aiRacecraft(c, t, i, dt) {
     if (c.excT > 0) {
       c.excT -= dt;
       tOff = c.excSide * (W / 2 + 12);                                  // beyond the white line
-      t = Math.min(t, Math.max(110, (V[i] || 200) * 0.5));
+      t = Math.min(t, Math.max(110 * GAME_SPEED_FACTOR, (V[i] || 200 * GAME_SPEED_FACTOR) * 0.5));
     } else {
       if (c.v > 120 && V[i] < 280 && !(c.spin > 0) && !(c.drift > 0) && !(c.excCD > R.t)) {
         const a0 = (i + N - 4) % N, b0 = (i + 4) % N;

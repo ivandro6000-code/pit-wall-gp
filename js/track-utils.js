@@ -47,7 +47,24 @@ function pitAt(t) {
   return [px, py, Math.atan2(dy || 0, dx || 1)];
 }
 
+// Monza bypass road: distance to its centre line / is the car on it?
+function bypassDist(x, y) {
+  if (!BYP) return 1e9;
+  let d = 1e9;
+  for (let k = 0; k < BYP.pts.length - 1; k++) {
+    const p = BYP.pts[k], q = BYP.pts[k + 1];
+    d = Math.min(d, pointSegDist(x, y, p[0], p[1], q[0], q[1]));
+  }
+  return d;
+}
+function onBypass(m) {
+  if (!BYP) return false;
+  const rel = (m.pi - BYP.a + N) % N;
+  if (rel > BYP.n + 10 && rel < N - 10) return false;
+  return bypassDist(m.x, m.y) < BYP.hw;
+}
 function surfAt(m) {   // 0 grass, 1 gravel, 2 tarmac run-off
+  if (onBypass(m)) return 2;
   const i = m.pi, sd = m.off >= 0 ? 1 : -1;
   return RUN_T && RUN_T[i] && RUN_S[i] === sd && Math.abs(m.off) < W / 2 + RUN_OUT ? RUN_T[i] : 0;
 }

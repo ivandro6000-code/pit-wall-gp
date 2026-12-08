@@ -74,22 +74,39 @@ function tyreImpact(x, y, nx, ny, vo) {
 let TYRE_S = new Int8Array(0), TYRE_PTS = []; // tyre barrier side per sample + drawn stacks
 // Barrier layout – one set of numbers shared by drawing, tyre stacks and collision.
 // All distances are measured outwards from the track EDGE (W/2).
-// REAL SCALE: an F1 car is 5.5 m long x 2.0 m wide; a circuit is ~13 m wide (street tracks ~10.5 m).
-// W = 100 units  ->  ~7.6 units per metre  ->  car = 41.8 x 15.2 units (was ~35 x 19, i.e. too stubby).
+// Car scale is reduced relative to the track ribbon so the track reads wider in-game.
 const UM = 7.6;                      // units per metre
-const CAR_LEN = 5.5 * UM, CAR_WID = 2.0 * UM;
+const CAR_SCALE = 0.64;   // was 0.8 → cars 20% smaller
+const CAR_LEN = 5.5 * UM * CAR_SCALE, CAR_WID = 2.0 * UM * CAR_SCALE;
 const CAR_HW = CAR_WID / 2, TYRE_R = 5.2;   // car half-width, tyre stack radius
 // Steering geometry (bicycle model): the front wheels turn, the car yaws at v / wheelbase * tan(steer),
 // so it does NOT spin on the spot – no forward speed, no rotation. WB_EFF is a little shorter than the real
 // 3.5 m wheelbase because the circuits' corner radii are tighter than real ones at this scale.
-const WB_EFF = 2.1 * UM;
+const WB_EFF = 2.1 * UM * CAR_SCALE;
 // Steering lock in radians. Tune these values to change how much the car turns:
 // low-speed lock is used near a stop; high-speed lock is the limit as speed rises.
+// The lock falls strictly with speed (large at low speed, small at high speed). The falloff is steep enough
+// that the requested yaw stays near the grip limit (yawMax) at race pace, so the lock actually matters.
 const STEER_LOCK_LOW_SPEED = 0.975;
-const STEER_LOCK_HIGH_SPEED = 0.025;
-const STEER_SPEED_SCALE = 95;
+const STEER_LOCK_HIGH_SPEED = 0.01;
+const STEER_SPEED_SCALE = 50;
+const STEER_SPEED_POWER = 1.5;
 const steerLock = v => (STEER_LOCK_HIGH_SPEED +
-  (STEER_LOCK_LOW_SPEED - STEER_LOCK_HIGH_SPEED) / (1 + Math.abs(v) / STEER_SPEED_SCALE));
+  (STEER_LOCK_LOW_SPEED - STEER_LOCK_HIGH_SPEED) / (1 + Math.pow(Math.abs(v) / STEER_SPEED_SCALE, STEER_SPEED_POWER)));
+// Real-F1 steering: mechanical lock ≈ 20° road-wheel angle (tight hairpins), grip-limited angle computed in
+// player.js. STEER_OVERLOCK > 1 lets the driver ask for slightly more than the tyres can give (→ understeer).
+const STEER_LOCK_MAX = 0.35;
+const STEER_OVERLOCK = 1.05;
+const LOW_SPEED_STEER_LIMIT = 150 / SPEED_KMH_PER_UNIT;
+const LOW_SPEED_STEER_BOOST = 1.25;
+const lowSpeedSteerMultiplier = speed => 1 + (LOW_SPEED_STEER_BOOST - 1) *
+  Math.max(0, Math.min(1, 1 - Math.abs(speed) / LOW_SPEED_STEER_LIMIT));
+const LAT_GRIP_MARGIN = 1.45;          // slide threshold vs. the yaw limit (yaw demand ≈ 1.29 × base grip; must also beat the 0.93 throttle factor)
+const STEER_BRAKE_GRIP_LOSS = 0.03;    // small cornering grip loss under braking, used by yaw and lateral limits
+const STEER_INPUT_RAMP = 6;        // keyboard "wheel" input ramp (full lock in ~0.17 s)
+const STEER_INPUT_RELEASE = 9;     // self-centring
+// 1 when stopped → ~0.05 at top speed. Used to scale every steering-related effect with speed.
+const steerFactor = v => steerLock(v) / STEER_LOCK_LOW_SPEED;
 let RLINE = new Float32Array(0);     // AI racing line: lateral offset per track sample
 let WALL_IN = 46, WALL_OUT = 52;    // visible wall: inner / outer face
 let TYRE_ROWS = [41, 32];           // tyre stack row centres (against the wall)
@@ -98,6 +115,11 @@ let KERB_W = 12;                    // kerb band width
 let LIM_N = new Float32Array(0), LIM_P = new Float32Array(0); // car-centre limit per sample, side -1 / +1
 const wallLim = (i, sd) => W / 2 + (sd > 0 ? LIM_P : LIM_N)[((i % N) + N) % N];
 let lastDrs = false;
+let CURLS = null;                    // last curl/spike removal stats {loops, spikes}
+let STRAIGHTEN = null;               // last squiggle-straightening stats {changed, maxMove}
+const STRAIGHTEN_MAX_DEV = 14;       // wobble zones that stay within this sideways distance (world units) become straight
+let BYP = null;                      // Monza bypass road: {a, b, n, pts, hw} (null on every other circuit)
+const BYPASS_MAX_SPEED = 150;        // speed limit on the bypass road (game units/s ≈ 117 km/h) – no free time gain
 let RUN_T = null, RUN_S = null, RPG = null, RPT = null; // run-off type/side per sample, drawn paths
 let PS = 1, PLEN = 1; // pit lane side (+1/-1) and its length
 let MARSHALS = []; // {i, s, x, y, a, ph} track sample, side, world pos, facing, phase for wave

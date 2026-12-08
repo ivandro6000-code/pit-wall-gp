@@ -1,12 +1,11 @@
 /* F1 car, pit crew and safety car drawing */
 // ── Draw F1 car (+x = forward) ────────────────────────────────
-// Drawn in METRES (then scaled by UM): 5.5 m long, 2.0 m wide, 3.5 m wheelbase,
-// front tyre 0.305 m wide, rear 0.405 m, both ~0.72 m in diameter – so it matches the track width.
+// Drawn in metres, then scaled by UM and CAR_SCALE to make the car smaller relative to the track.
 function car(c) {
   g.save();
   g.translate(c.x, c.y);
   g.rotate(c.a);
-  g.scale(UM, UM);
+  g.scale(UM * CAR_SCALE, UM * CAR_SCALE);
   const dz = c.dz || [0, 0, 0, 0];
   const lv = LIVERY[c.team] || { body: c.col || '#888', alt: '#222', acc: '#fff', wing: c.col || '#888' };
   const rect = (x, y, w, h, f) => { g.fillStyle = f; g.fillRect(x, y, w, h); };
