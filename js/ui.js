@@ -79,13 +79,13 @@ function tsRender() {
   const skip = $('#tsskip');
   if (skip) skip.onclick = tsSkipFormation;
 }
-function tsPick(i) { R.me.t = R.me.nt = i; R.me.w = 0; R.me.tyreT = TWIN[i][0] + 5; tsRender(); }
+function tsPick(i) { R.me.t = R.me.nt = i; R.me.w = 0; R.me.tyreT = R.mode === 'race' ? blanketTemp(i) : 30; R.me.blanket = true; tsRender(); }
 function tsGo() { R.tyreSel = false; tsRender(); }
 function tsSkipFormation() {
   if (R.mode !== 'race' || !R.formation) return;
   for (const c of R.cars) {
     const [lo, hi] = TWIN[c.t];
-    c.tyreT = lo + (hi - lo) * 0.55;
+    c.tyreT = lo + (hi - lo) * 0.55; c.blanket = false;
     // Put every car on its grid slot, exactly where the formation lap would have left it.
     // (Cars start a lap behind the grid; without this the AI stayed a full lap back and the
     // player was "a lap ahead" the moment the lights went out.)

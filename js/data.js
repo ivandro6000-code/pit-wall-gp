@@ -159,7 +159,7 @@ const WX = [
 ];
 
 let W = 100; // track width – narrowed on cramped circuits
-const ST = 20, PN = 95; // PN = pit lane half-length in track samples (longer so all boxes sit in the limit zone)
+const ST = 20, PN = 55; // PN = pit lane half-length in track samples (≈ 2300 units: all 10 team boxes fit, but no endless lane)
 // Keep car pace at the original 1× simulation scale.
 const GAME_SPEED_FACTOR = 1;
 const SPEED_KMH_PER_UNIT = 0.78;

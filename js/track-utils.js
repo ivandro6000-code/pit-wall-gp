@@ -20,15 +20,47 @@ function at(s, off) {
 }
 
 // One shared pit box per team, with two nearby garage bays for the drivers.
+// Layout is in world units (not lane fractions) so the garages keep the same size however long the pit lane is.
+const TEAM_PITCH = 118;      // distance between two teams' boxes along the lane (two 59-unit bays per team)
 function teamBoxFrac(teamIdx) {
   const n = Math.max(1, TM.length);
-  const start = 0.36;
-  const span  = 0.28;
+  const span = (n - 1) * TEAM_PITCH / Math.max(1, PLEN);
   const idx = Math.max(0, Math.min(n - 1, teamIdx | 0));
-  return start + (n === 1 ? 0 : idx / (n - 1)) * span;
+  return 0.5 - span / 2 + (n === 1 ? 0 : idx / (n - 1)) * span;
 }
 function teamGarageFrac(teamIdx, garageSlot) {
-  return teamBoxFrac(teamIdx) + (garageSlot === 0 ? -0.008 : 0.008);
+  return teamBoxFrac(teamIdx) + (garageSlot === 0 ? -1 : 1) * (TEAM_PITCH / 4) / Math.max(1, PLEN);
+}
+// Two pit lanes: the FAST lane (next to the track) is where cars drive through; the WORKING lane
+// (next to the garages) is where cars stop at their box. Lateral values are measured from the lane centre line,
+// positive = towards the garages.
+const PIT_LANE_OFF = 20;
+const FAST_LAT = -PIT_LANE_OFF, WORK_LAT = PIT_LANE_OFF;
+// ── Team garages (FP / Quali) ────────────────────────────────────────────────
+// Cars are parked nose-in inside their bay, with the tyres in blankets, and drive out onto the pit lane.
+const GARAGE_Y = 44;         // garage floor starts this far from the pit-lane centre line (the lane edge is at 40)
+const GARAGE_DEPTH = 78;     // deep enough for a car parked nose-in (a car is ~29 units long)
+const GARAGE_CAR_Y = 84;     // parked car centre, measured from the pit-lane centre line
+const GARAGE_EXIT_T = 2.6;   // seconds to drive out of the bay onto the lane
+const GARAGE_FWD = 30;       // units the car travels along the lane while it turns out of the bay
+const garageSide = () => PS > 0 ? 1 : -1;
+const smooth01 = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
+const angLerp = (a, b, t) => a + (((b - a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI) * t;
+// Bay width: bays are spaced evenly along the lane, so leave a small gap between neighbours
+function garageW() {
+  const sp = Math.min(Math.abs(teamGarageFrac(0, 1) - teamGarageFrac(0, 0)),
+                      Math.abs(teamGarageFrac(1, 0) - teamGarageFrac(0, 1))) * PLEN;
+  return Math.max(30, Math.min(54, sp - 6));
+}
+// Pose [x, y, heading] of a car leaving its bay. f0 = the bay's position along the pit lane,
+// u = 0 parked nose-in … 1 rolling along the pit lane. The same path works in reverse for driving in.
+function garagePose(f0, u) {
+  const s = garageSide();
+  const k = smooth01(u / 0.7);            // leave the bay sideways first …
+  const h = smooth01((u - 0.3) / 0.7);    // … and swing round into the lane direction while pulling out
+  const base = pitAt(f0 + GARAGE_FWD * smooth01(u) / Math.max(1, PLEN));
+  const off = s * (WORK_LAT + (GARAGE_CAR_Y - WORK_LAT) * (1 - k));   // out of the bay, into the working lane
+  return [base[0] - Math.sin(base[2]) * off, base[1] + Math.cos(base[2]) * off, base[2] - s * (Math.PI / 2) * (1 - h)];
 }
 function myBoxFrac() {
   if (!R || !R.me) return 0.49;
@@ -36,6 +68,11 @@ function myBoxFrac() {
   return teamBoxFrac(ti);
 }
 
+// Pit lane pose shifted sideways into one of the two lanes (lat: FAST_LAT … WORK_LAT)
+function pitLaneAt(t, lat) {
+  const p = pitAt(t), o = garageSide() * lat;
+  return [p[0] - Math.sin(p[2]) * o, p[1] + Math.cos(p[2]) * o, p[2]];
+}
 function pitAt(t) {
   const len = PPx.length;
   const idx = Math.max(0, Math.min(len - 1.001, t * (len - 1)));

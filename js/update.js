@@ -447,12 +447,24 @@ function upd(dt) {
       // FP / Quali: wait in the garage, then roll down pit lane when released.
       if (c.garage) {
         c.v = 0;
-        const p = pitAt(c.pitT || 0.45);
+        const p = garagePose(c.pitT || 0.45, 0);        // parked nose-in, tyres heating in the blankets
         c.x = p[0]; c.y = p[1]; c.a = p[2];
-        if (R.t >= (c.releaseAt || 0)) {
+        heatTyre(c, dt, 0, 0, false, false, true);
+        if (R.t >= (c.releaseAt || 0) && tyresReady(c)) {
           c.garage = false;
           c.inPit = true;
+          c.blanket = false;
+          c.gF = c.pitT || 0.45; c.gU = 0;              // drive out of the garage
         }
+        continue;
+      }
+
+      if (c.inPit && R.mode !== 'race' && c.gU != null && c.gU < 1) {
+        c.gU = Math.min(1, c.gU + dt / GARAGE_EXIT_T);
+        const p = garagePose(c.gF, c.gU);
+        c.x = p[0]; c.y = p[1]; c.a = p[2];
+        c.v = 34 * GAME_SPEED_FACTOR;
+        if (c.gU >= 1) { c.pitT = c.gF + GARAGE_FWD / Math.max(1, PLEN); c.gU = null; c.pitLat = WORK_LAT; }
         continue;
       }
 
@@ -468,7 +480,9 @@ function upd(dt) {
           c.v = 70 * GAME_SPEED_FACTOR;
           [c.x, c.y, c.a] = at(c.D, c.off);
         } else {
-          const p = pitAt(c.pitT);
+          if (c.pitLat == null) c.pitLat = FAST_LAT;
+          c.pitLat += Math.max(-30 * dt, Math.min(30 * dt, FAST_LAT - c.pitLat));   // leave the working lane, merge into the fast lane
+          const p = pitLaneAt(c.pitT, c.pitLat);
           c.x = p[0]; c.y = p[1]; c.a = p[2];
         }
         continue;
@@ -483,7 +497,7 @@ function upd(dt) {
           c.t = R.wxIdx === 2 ? 4
               : R.wxIdx === 1 ? (Math.random() < 0.2 ? 4 : 3)
               : (Math.random() * 3 | 0);
-          c.w = 0; c.tyreT = 58; c.punc = 0; c.spin = 0; c.sa = 0;
+          c.w = 0; c.tyreT = pitTyreTemp(c.t); c.punc = 0; c.spin = 0; c.sa = 0;
           c.pl += [3, 5, 8, 5, 6][c.t] + (Math.random() * 2 | 0);
           if (c.pl > R.laps - 2) c.pl = 0;
         }
@@ -564,14 +578,24 @@ function upd(dt) {
           if (gp < 400) t = Math.min(t, Math.max(0, a.v + (gp - dg) * 1.2 * GAME_SPEED_FACTOR));
         }
       }
-      if (c.pl && !c.pit && lap == c.pl - 1 && j < 0 && j >= -(PN - 10)) c.pit = 1;
-      if (c.pit == 1 && lap > c.lp) { c.hold = 2.5; c.pit = 2; c.v = 0; c.lp = lap; continue; }
+      if (c.pl && !c.pit && lap == c.pl - 1 && j < 0 && j >= -(PN - 10)) {
+        c.pit = 1;
+        c.jBox = Math.round(-PN + teamBoxFrac(c.team != null ? c.team : 0) * (PPx.length - 1));   // stop at OUR team's box
+        c.laneL = FAST_LAT;                                                                       // arrive in the fast lane
+      }
+      if (c.pit == 1 && c.jBox != null && j >= c.jBox) { c.hold = 2.5; c.pit = 2; c.v = 0; c.lp = lap; continue; }
       c.lp = lap;
 
       if (c.pit) {
         c.drs = false;
         t = Math.min(t, 95 * GAME_SPEED_FACTOR);
-        c.off = pOff(j);
+        // Two lanes: fast lane to drive through, working lane to stop at the box, back to the fast lane to leave
+        const wantWork = (c.pit == 1 && c.jBox != null && j >= c.jBox - 6) || (c.pit == 2 && c.hold > 0);
+        if (c.laneL == null) c.laneL = FAST_LAT;
+        c.laneL += Math.max(-30 * dt, Math.min(30 * dt, (wantWork ? WORK_LAT : FAST_LAT) - c.laneL));
+        const base = pOff(j), fade = Math.min(1, Math.abs(base) / (W / 2 + 62));
+        const offT = base + PS * c.laneL * fade;
+        c.off += Math.max(-140 * dt, Math.min(140 * dt, offT - c.off));
         if (c.pit == 2 && j >= PN - 10) c.pit = 0;
       } else {
         c.lane = RLINE[i] * (0.7 + 0.3 * (c.cons == null ? .8 : c.cons));   // follow the racing line

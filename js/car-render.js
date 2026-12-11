@@ -36,6 +36,18 @@ function car(c) {
   const sa = Math.max(-0.6, Math.min(0.6, c.steer || 0));   // front wheels visibly steer
   tyre(1.55, -0.83, 0.70, 0.305, c.punc, sa); tyre(1.55, 0.83, 0.70, 0.305, c.punc, sa);
   tyre(-1.95, -0.80, 0.72, 0.405, false); tyre(-1.95, 0.80, 0.72, 0.405, false);
+  // Tyre blankets while the car is parked in the garage / on the grid: dark covers that glow as the tyres heat up
+  if (c.blanket && (c.v || 0) < 8) {
+    const bt = blanketTemp(c.t | 0), cur = c.tyreT == null ? bt : c.tyreT;
+    const f = Math.max(0, Math.min(1, (cur - 25) / (bt - 25)));
+    const hot = 'rgb(' + Math.round(70 + 185 * f) + ',' + Math.round(70 + 55 * f) + ',' + Math.round(75 - 45 * f) + ')';
+    const cover = (cx, cy, len, wid) => {
+      rect(cx - len / 2 - 0.1, cy - wid / 2 - 0.08, len + 0.2, wid + 0.16, '#0d0d10');
+      rect(cx - len / 2 - 0.03, cy - wid / 2 - 0.01, len + 0.06, wid + 0.02, hot);
+    };
+    cover(1.55, -0.83, 0.70, 0.305); cover(1.55, 0.83, 0.70, 0.305);
+    cover(-1.95, -0.80, 0.72, 0.405); cover(-1.95, 0.80, 0.72, 0.405);
+  }
   // wheel arms
   rect(1.5, -0.7, 0.08, 0.5, '#1a1a1e'); rect(1.5, 0.2, 0.08, 0.5, '#1a1a1e');
   rect(-2.0, -0.7, 0.08, 0.5, '#1a1a1e'); rect(-2.0, 0.2, 0.08, 0.5, '#1a1a1e');

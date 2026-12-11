@@ -21,28 +21,53 @@ function tyreGrip(temp, t) {
   const d = (temp - peak) / span;
   return 1 - 0.03 * d * d;
 }
+// Tyre blankets: fresh sets sit in warmers before they are fitted, so they go on already warm –
+// but still a little under the working window, like real F1 (blankets ~70 °C, the window starts higher).
+// The out-lap / formation lap has to finish the job (weave, brake, load them up).
+const blanketTemp = t => TWIN[t][0] - 8;
+// Pit-stop sets come out of the blankets already inside their working window – no cold out-lap after a stop
+const pitTyreTemp = t => TWIN[t][0] + (TWIN[t][1] - TWIN[t][0]) * 0.4;
+const BLANKET_RATE = 5.5;                                   // °C per second while a set heats in the blankets
+const tyresReady = c => (c.tyreT == null ? 99 : c.tyreT) >= blanketTemp(c.t | 0) - 1.5;
+// Weaving: sideways load scrubs the tread and heats the surface. Peak extra heat input at full weave.
+const WEAVE_HEAT = 6.0;
+// Braking: friction on the tread scales with brake pressure and speed (true/false from the AI counts as full pressure)
+const BRAKE_HEAT = 11.0;
 function tyreAmb() {
   // Cooler ambient so equilibrium sits mid-window, not above it
   return [40, 22, 15][R.wxIdx] + (R.wxIdx === 0 ? 2 * Math.sin((R.t || 0) * 0.01) : 0);
 }
-function heatTyre(c, dt, fw, lat, brake, throttle, inPit) {
+function heatTyre(c, dt, fw, lat, brake, throttle, inPit, weave) {
   const t = c.t | 0;
   const [lo, hi] = TWIN[t];
   const amb = tyreAmb();
   const speed = Math.abs(fw || c.v || 0);
+  // Blankets on: while the car sits still in the garage / on the grid the tyres hold blanket temperature.
+  // They come off the moment the car rolls (speed > 8) and from then on the tyres cool normally.
+  if (c.blanket) {
+    if (speed > 8) c.blanket = false;
+    else {
+      const bt = blanketTemp(t), cur = c.tyreT == null ? bt : c.tyreT;
+      c.tyreT = cur < bt ? Math.min(bt, cur + BLANKET_RATE * dt) : Math.max(bt, cur - 3 * dt);
+      return;
+    }
+  }
   // Reduced heat input – normal racing stays inside the window; only sustained sliding /
   // heavy braking / full-throttle high-speed work builds significant excess temp
   const latLoad = Math.min(1.4, Math.abs(lat || 0) / 130);
   const roll = speed / VT;
   const heatIn = THEAT[t] * (
     latLoad * latLoad * 6.5 +
-    (brake ? 3.6 : 0) * Math.min(1, speed / 240) +
+    BRAKE_HEAT * Math.max(0, Math.min(1, +brake || 0)) * Math.min(1, speed / 240) +
     (throttle ? 1.9 : 0) * roll +
-    roll * roll * 1.5
+    roll * roll * 1.5 +
+    // Weaving (alternating steering at speed) – real-F1 style tyre warming
+    WEAVE_HEAT * Math.max(0, Math.min(1, weave || 0)) * Math.min(1, speed / (0.35 * VT))
   );
   const air = 1.15 + 3.1 * Math.min(1, speed / VT);
   const rainCool = [1, 1.55, 2.1][R.wxIdx];
-  const pitCool = inPit ? 3.8 : 1;
+  // Parked in the box the tyres lose heat fast; rolling down the pit lane on fresh rubber they hold it better
+  const pitCool = inPit ? (speed > 8 ? 0.25 : 3.8) : 1;
   const scCool = (R.sc || R.scPhase) ? 1.6 : 1;
   const cool = (0.95 + air) * rainCool * pitCool * scCool;
   c.tyreT = (c.tyreT == null ? 70 : c.tyreT) + (heatIn - cool * Math.max(0.22, (c.tyreT - amb) / 50)) * dt;

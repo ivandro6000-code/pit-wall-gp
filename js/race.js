@@ -46,7 +46,7 @@ function setup(ci, laps, tm, slot, ty0, mode) {
       lapF: 1,
       atkSide: 0, atkT: 0, defSide: 0, defT: 0, defOff: null, defMoves: 0, defTgt: null, drs: false,
       garageSlot: k % 2,
-      v: 0, w: 0, t: me ? ty0 : aiTyre, tyreT: TWIN[me ? ty0 : aiTyre][0] + 5,
+      v: 0, w: 0, t: me ? ty0 : aiTyre, tyreT: mode === 'race' ? blanketTemp(me ? ty0 : aiTyre) : 30, blanket: true,
       dmg: 0, best: 0, last: 0, ls: 0, lapN: 0,
       hold: 0, pit: 0, lp: -1, off: 0, lane: 0, tOff: 0, pl: 0
     });
@@ -110,7 +110,7 @@ function setup(ci, laps, tm, slot, ty0, mode) {
       c.lane = 0;
       // Stagger AI releases; the player's car auto-releases after a short pause.
       c.releaseAt = c.me ? 3 : 4 + Math.random() * (mode === 'quali' ? 55 : 90);
-      const p = pitAt(tPit);
+      const p = garagePose(tPit, 0);                    // parked nose-in inside the bay
       c.x = p[0]; c.y = p[1]; c.a = p[2];
     }
   });
@@ -126,7 +126,7 @@ function setup(ci, laps, tm, slot, ty0, mode) {
     autoGarageRelease: !isRace, releaseAt: 3,
     tl: 0, pen: 0, tlOut: false, lapBad: false,
     punc: 0, pside: 1, pTyre: 0, spinT: 0, spinDir: 1,
-    tw: [0, 0, 0, 0], dz: [0, 0, 0, 0], tyreT: isRace ? TWIN[ty0][0] + 5 : 72,
+    tw: [0, 0, 0, 0], dz: [0, 0, 0, 0], tyreT: isRace ? blanketTemp(ty0) : 30, blanket: true,
     crossedStart: false, // ignore S/F until we've actually started the first lap
     secT: [0, 0, 0], secBest: [0, 0, 0], secLast: [0, 0, 0],
     secI: 0, secClock: 0,
@@ -139,7 +139,7 @@ function setup(ci, laps, tm, slot, ty0, mode) {
   me.showLaps = false;
   if (!isRace) {
     me.pitT = teamGarageFrac(tm, me.garageSlot);
-    const p = pitAt(me.pitT);
+    const p = garagePose(me.pitT, 0);
     me.x = p[0]; me.y = p[1]; me.a = p[2];
     me.D = 0; me.v = 0; me.vx = 0; me.vy = 0;
     me.engTip = mode === 'quali' ? et('tipQuali') : et('tipPractice');
@@ -197,6 +197,7 @@ function enterPit() {
   m.inPit = true;
   m.pitT = 0;
   m.pitStopped = false;
+  m.pitLat = FAST_LAT;                                   // cars arrive in the fast lane
   m.servingSG = false;
   m.servingDT = false;
   m.pitDone = false;

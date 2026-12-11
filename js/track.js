@@ -480,7 +480,7 @@ function build(ci) {
 
   const pitStart = -PN, pitEnd = PN;
   const pitOffset = W / 2 + 62;
-  const blendIn = 30, blendOut = 30;
+  const blendIn = 16, blendOut = 16;
   { const clr = [0, 0];
     [1, -1].forEach((sd, k) => {
       let mn = 1e18;

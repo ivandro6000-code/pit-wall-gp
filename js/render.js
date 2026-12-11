@@ -302,6 +302,8 @@ function draw() {
 
   g.lineWidth = 80; g.strokeStyle = '#ccd'; g.stroke(pp);
   g.lineWidth = 72; g.strokeStyle = '#5a5a64'; g.stroke(pp);
+  // Two lanes: fast lane (track side) to drive through, working lane (garage side) to stop at the boxes
+  g.setLineDash([18, 14]); g.lineWidth = 1.8; g.strokeStyle = '#e9e9f2'; g.stroke(pp); g.setLineDash([]);
 
   // Team garages + pit crew along the pit lane
   if (PPx.length > 8) {
@@ -322,13 +324,16 @@ function draw() {
         g.save();
         g.translate(dx * Math.cos(p[2]) + dy * Math.sin(p[2]), -dx * Math.sin(p[2]) + dy * Math.cos(p[2]));
         g.rotate(garage[2] - p[2]);
-        g.fillStyle = '#2a2a32';
-        g.fillRect(-28, side * 50, 56, 40);
+        // Garage bay: y is measured outward from the pit-lane centre line (away from the track)
+        const gw = garageW(), gy = GARAGE_Y, gd = GARAGE_DEPTH;
+        const rr = (x, y0, w, h) => g.fillRect(x, side > 0 ? y0 : -y0 - h, w, h);
+        g.fillStyle = '#2a2a32'; rr(-gw / 2, gy, gw, gd);                        // concrete apron + walls
+        g.fillStyle = '#1a1a21'; rr(-gw / 2 + 3, gy + 6, gw - 6, gd - 12);       // bay floor
         g.fillStyle = TM[t][1];
-        g.fillRect(-28, side * 50, 56, 6);
-        g.fillRect(-28, side * 84, 56, 6);
-        g.fillStyle = '#15151c';
-        g.fillRect(-24, side * 57, 48, 26);
+        rr(-gw / 2, gy, gw, 4);                                                  // team colour at the door
+        rr(-gw / 2, gy + gd - 6, gw, 6);                                         // and on the back wall
+        g.fillStyle = '#3c3c47';
+        rr(-gw / 2, gy, 2, gd); rr(gw / 2 - 2, gy, 2, gd);                       // side walls
         g.restore();
       }
       // AI cars in their boxes when held
@@ -346,16 +351,20 @@ function draw() {
       const busy = isMine ? playerWorking : aiWorking;
       const standDown = isMine && playerPenalty;
       // Pit crew figures
+      g.save(); g.translate(0, side * WORK_LAT);          // the crew works in the working lane, beside the car
       drawPitCrew(side, TM[t][1], busy, standDown);
+      g.restore();
       // Team label
       g.fillStyle = '#ccc';
       g.font = 'bold 9px system-ui';
       g.textAlign = 'center';
-      g.fillText(TM[t][0].slice(0, 3).toUpperCase(), 0, side * 96);
+      g.fillText(TM[t][0].slice(0, 3).toUpperCase(), 0, side * (GARAGE_Y + GARAGE_DEPTH + 14));
       if (isMine) {
         g.strokeStyle = (R.pitReq || (R.me && (R.me.dtPen || R.me.sgPen || R.me.timePen))) && Math.floor(Date.now() / 250) % 2 ? '#f55' : '#ff0';
         g.lineWidth = 3;
-        g.strokeRect(-32, -30, 64, 60);
+        g.save(); g.translate(0, side * WORK_LAT);
+        g.strokeRect(-32, -19, 64, 38);
+        g.restore();
         g.fillStyle = '#ff0';
         g.font = 'bold 10px system-ui';
         g.fillText('YOUR BOX', 0, side * 30);
@@ -368,9 +377,10 @@ function draw() {
     g.save();
     g.translate(bp[0], bp[1]);
     g.rotate(bp[2]);
+    g.translate(0, (PS > 0 ? 1 : -1) * WORK_LAT);
     g.strokeStyle = R.pitReq && Math.floor(Date.now() / 250) % 2 ? '#f55' : '#ff0';
     g.lineWidth = 2;
-    g.strokeRect(-32, -26, 64, 52);
+    g.strokeRect(-32, -15, 64, 30);
     g.restore();
   }
 
@@ -887,7 +897,8 @@ function draw() {
     : m.fin ? 'FINISHED – P' + (m.rk + 1)
     : m.punc && !m.inPit ? '💥 PUNCTURE – box, box! Press P to arm the pit'
     : m.inPit && m.pitStopped && R.flag === 4 ? '🔴 RED FLAG – waiting in pits for restart'
-    : m.garage ? 'IN GARAGE – ↑ leave pits · B engineer debrief & lap times'
+    : m.garage ? (tyresReady(m) ? 'IN GARAGE – ✅ tyres ready (' + Math.round(m.tyreT) + '°C) · ↑ leave pits · B engineer debrief & lap times'
+                                : '🔥 TYRES HEATING IN BLANKETS – ' + Math.round(m.tyreT) + '°C / ' + blanketTemp(m.t) + '°C · you leave when they are ready')
     : m.servingSG && m.pitStopped ? 'STOP-GO ' + Math.max(0, m.hold).toFixed(1) + 's at your box – crew cannot work'
     : m.servingTimePen && m.pitStopped ? 'TIME PENALTY ' + Math.max(0, m.hold).toFixed(1) + 's – crew waits'
     : m.servingDT || (m.inPit && m.dtPen && !m.sgPen) ? 'DRIVE-THROUGH – do not stop, exit the pit lane'
@@ -908,7 +919,8 @@ function draw() {
     : R.flag === 3 || (R.flag > 0 && R.flag < 3) ? '🟢 GREEN FLAG – racing resumes'
     : m.surf === 1 ? (IS_SAND ? '🏜️ SAND TRAP – you will lose a lot of time' : '🪨 GRAVEL TRAP – you will lose a lot of time')
     : slip(m.t) > .3 && m.v > 40 * GAME_SPEED_FACTOR ? '🌧️ SLIPPING – wrong tyres for the rain, press P to pit for Inters/Wets'
-    : m.tyreT < TWIN[m.t][0] ? '❄️ TYRES COLD – less grip until they come up to temperature'
+    : m.blanket && m.v < 8 ? '🔥 TYRE BLANKETS ON – ' + Math.round(m.tyreT) + '°C · they come off when you roll out'
+    : m.tyreT < TWIN[m.t][0] ? '❄️ TYRES COLD – weave left-right, brake hard and load them up to warm them'
     : m.tyreT > TWIN[m.t][1] ? '🔥 TYRES HOT – blistering, ease off or you lose the stint'
     : R.pitReq || m.dtPen ? 'PIT ARMED – drive into the pit lane (auto entry at the gate)'
     : m.w > 75 ? 'Tyres worn – press P to pit'

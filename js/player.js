@@ -23,8 +23,17 @@ function drive(dt) {
     // Garage: parked until the session release timer or driver input.
     if (m.garage) {
       m.vx = m.vy = 0; m.v = 0;
-      const p = pitAt(m.pitT || 0.45);
-      m.x = p[0]; m.y = p[1]; m.a = p[2];
+      if (m.gEnter) {                                   // rolling back into the bay after a stop
+        const e = m.gEnter, q = garagePose(m.pitT, 0);
+        e.u = Math.min(1, e.u + dt / 1.8);
+        const s = smooth01(e.u);
+        m.x = e.x + (q[0] - e.x) * s; m.y = e.y + (q[1] - e.y) * s; m.a = angLerp(e.a, q[2], s);
+        m.v = 6 * (1 - s);
+        if (e.u >= 1) m.gEnter = null;
+      } else {
+        const p = garagePose(m.pitT || 0.45, 0);        // parked nose-in, tyres in blankets
+        m.x = p[0]; m.y = p[1]; m.a = p[2];
+      }
       // ↑ / W releases you down the pit lane
       if (k.lapBoard) {
         m.showLaps = !m.showLaps;
@@ -32,14 +41,21 @@ function drive(dt) {
         m.engTip = engFeedback(m, m.lapLog && m.lapLog.length ? m.lapLog[m.lapLog.length - 1] : null);
         eng(et('pre') + (m.engTip || et('noLaps')));
       }
-      if (k.up || (m.autoGarageRelease && R.t >= m.releaseAt)) {
-        m.garage = false;
-        m.autoGarageRelease = false;
-        m.pitDone = true;
-        m.pitStopped = false;
-        m.showLaps = false;
-        tlNote('Leaving the pits – respect the pit lane speed');
-        engSay('clear');
+      if (!m.gEnter && (k.up || (m.autoGarageRelease && R.t >= m.releaseAt))) {
+        if (!tyresReady(m)) {
+          // New tyres must be heated in the blankets before the car leaves the box
+          if (!(m.rdyNoteT > R.t)) { tlNote('Tyres still in the blankets – ' + Math.round(m.tyreT) + '°C / ' + blanketTemp(m.t) + '°C'); m.rdyNoteT = R.t + 2.5; }
+        } else {
+          m.garage = false;
+          m.autoGarageRelease = false;
+          m.pitDone = true;
+          m.pitStopped = false;
+          m.showLaps = false;
+          m.blanket = false;                            // blankets come off, the car drives out of the garage
+          m.gF = m.pitT || 0.45; m.gU = 0;
+          tlNote('Leaving the garage – respect the pit lane speed');
+          engSay('clear');
+        }
       }
       heatTyre(m, dt, 0, 0, false, false, true);
       Audio.setEngine(0, false);
@@ -70,7 +86,8 @@ function drive(dt) {
         } else {
           // Normal stop: crew works – tyres + front wing
           m.punc = 0; m.t = m.nt;
-          m.w = 0; m.tyreT = 55;
+          m.w = 0; m.tyreT = pitTyreTemp(m.t);   // fresh set straight out of the blankets: already preheated
+          tlNote('Fresh tyres from the blankets – preheated, ' + Math.round(m.tyreT) + '°C, ready to go');
           m.tw = [0, 0, 0, 0];
           if (m.dz) {
             m.dz[0] = 0;
@@ -84,6 +101,9 @@ function drive(dt) {
           // FP / Quali: stay in the box for debrief
           if (R.mode !== 'race') {
             m.garage = true;
+            m.pitT = teamGarageFrac(m.team, m.garageSlot);   // roll into our own bay …
+            m.gEnter = { x: m.x, y: m.y, a: m.a, u: 0 };
+            m.blanket = true;                                // … and the set sits in the blankets while we debrief
             m.pitDone = false;
             m.showLaps = true;
             m.engTip = engFeedback(m, m.lapLog && m.lapLog.length ? m.lapLog[m.lapLog.length - 1] : null);
@@ -97,11 +117,30 @@ function drive(dt) {
       return;
     }
 
+    // Driving out of the bay onto the pit lane (FP / Quali)
+    if (m.gU != null && m.gU < 1) {
+      m.gU = Math.min(1, m.gU + dt / GARAGE_EXIT_T);
+      const p = garagePose(m.gF, m.gU);
+      m.x = p[0]; m.y = p[1]; m.a = p[2];
+      m.v = 34 * GAME_SPEED_FACTOR;
+      m.vx = Math.cos(m.a) * m.v; m.vy = Math.sin(m.a) * m.v;
+      if (m.gU >= 1) { m.pitT = m.gF + GARAGE_FWD / Math.max(1, PLEN); m.gU = null; m.pitLat = WORK_LAT; }
+      heatTyre(m, dt, m.v, 0, false, false, true);
+      Audio.setEngine(m.v, true);
+      return;
+    }
+
     // Slow zone covers the full garage strip; only entry/exit allow higher speed
     const speed = ((m.pitT < 0.14 || m.pitT > 0.88) ? 150 : 80) * GAME_SPEED_FACTOR;
     m.pitT += dt * speed / PLEN;
     if (m.pitT >= 1) { exitPit(); return; }
-    const p = pitAt(m.pitT);
+    // Two lanes: drive through in the FAST lane, move over to the WORKING lane only to stop at your box
+    if (m.pitLat == null) m.pitLat = FAST_LAT;
+    const boxAt = myBoxFrac();
+    const wantWork = !m.pitDone && !m.servingDT && m.pitT >= boxAt - 120 / Math.max(1, PLEN);
+    const latTarget = wantWork ? WORK_LAT : FAST_LAT;
+    m.pitLat += Math.max(-30 * dt, Math.min(30 * dt, latTarget - m.pitLat));
+    const p = pitLaneAt(m.pitT, m.pitLat);
     m.x = p[0]; m.y = p[1]; m.a = p[2];
     m.vx = Math.cos(m.a) * speed;
     m.vy = Math.sin(m.a) * speed;
@@ -112,7 +151,8 @@ function drive(dt) {
     if (!m.pitStopped && !m.pitDone && !m.servingDT && m.pitT >= boxT && m.pitT < boxT + 0.05) {
       m.pitStopped = true;
       m.pitT = boxT;                                    // stop exactly on the box centre
-      { const bp = pitAt(boxT); m.x = bp[0]; m.y = bp[1]; m.a = bp[2]; }
+      m.pitLat = WORK_LAT;
+      { const bp = pitLaneAt(boxT, WORK_LAT); m.x = bp[0]; m.y = bp[1]; m.a = bp[2]; }
       m.vx = m.vy = 0;
       m.v = 0;
       if (m.sgPen > 0) {
@@ -395,7 +435,13 @@ function drive(dt) {
   }
   if (m.punc) { m.w = Math.min(100, m.w + 5 * dt); m.dmg = Math.min(99, m.dmg + .3 * dt); }
   else if (ok && !m.fin && Math.random() < (m.w > 88 ? .015 * (m.w - 88) / 12 : 0) * dt) punct(m);
-  heatTyre(m, dt, fw, lat, m.brk > .3, m.thr > .3, false);
+  { // Weave detector: how hard and how fast the wheel is being swung left-right (not steady cornering)
+    const sr = Math.abs((m.stIn || 0) - (m.stInPrev || 0)) / Math.max(dt, 1e-3);
+    m.stInPrev = m.stIn || 0;
+    const wvT = Math.min(1, sr / 3);
+    m.wv = (m.wv || 0) + (wvT - (m.wv || 0)) * Math.min(1, dt * 2.5);
+  }
+  heatTyre(m, dt, fw, lat, m.brk > .15 ? m.brk : 0, m.thr > .3, false, m.wv);
   m.vx = fw * fx - lat * fy;
   m.vy = fw * fy + lat * fx;
   m.x += m.vx * dt;
@@ -731,7 +777,8 @@ function formationLap(dt) {
     c.D = Math.min(targetD, c.D + pace * dt);
     c.v = c.D >= targetD ? 0 : pace;
     c.off = c.formationBaseOff + weave * 22;
-    heatTyre(c, dt, pace, cornerLoad * 120 + Math.abs(Math.cos(weavePhase) * 22), cornerLoad > 0.15, true, false);
+    heatTyre(c, dt, pace, cornerLoad * 120 + Math.abs(Math.cos(weavePhase) * 22), cornerLoad > 0.15, true, false,
+             0.85 * (0.45 + 0.55 * Math.abs(Math.cos(weavePhase))) * Math.min(1, 3 * Math.sin(progress * Math.PI)));
     if (c.D >= targetD) {
       c.D = targetD;
       c.v = 0;
