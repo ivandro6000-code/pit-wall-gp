@@ -4,7 +4,7 @@ function buildMarshals() {
   MARSHALS = [];
   if (!N || !X) return;
   // Place posts every ~8–12% of the lap, offset outside the barrier on both sides where clear
-  const spacing = Math.max(18, Math.floor(N / 14));
+  const spacing = Math.max(14, Math.floor(N / 24)); // denser posts for better coverage
   const B = W / 2 + Math.max(52, WALL_OUT); // outside barrier – room for big white booths
   let seed = (Math.round(L) * 4243 + N * 17) >>> 0;
   const rnd = () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -51,7 +51,7 @@ function buildMarshals() {
 }
 
 function currentMarshalFlag(marshalI) {
-  // Priority: red > black (penalty) > full yellow/SC > local yellow (this post) > green
+  // Priority: red > black (penalty) > full yellow/SC > local yellow > blue (lapped) > green
   if (!R) return { col: '#f80', wave: 0.15, label: null };
   if (R.flag === 4) return { col: '#e10600', wave: 1.4, label: 'RED' };
   const me = R.me;
@@ -65,6 +65,18 @@ function currentMarshalFlag(marshalI) {
       const d = Math.min((marshalI - z.i + N) % N, (z.i - marshalI + N) % N);
       if (d < Math.max(12, Math.floor(N * 0.06))) {
         return { col: '#ffcc00', wave: 1.3, label: 'LOCAL YELLOW' };
+      }
+    }
+  }
+  // Blue flag: cars being lapped near this post
+  if (R.go && me && !me.fin && R.cars) {
+    for (const c of R.cars) {
+      if (c === me || c.fin || c.dnf || c.me) continue;
+      if ((c.laps || 0) > (me.laps || 0) || ((c.laps || 0) === (me.laps || 0) && (c.D || 0) > (me.D || 0) + 40)) {
+        const d = Math.min((marshalI - (c.pi | 0) + N) % N, ((c.pi | 0) - marshalI + N) % N);
+        if (d < Math.max(10, Math.floor(N * 0.04))) {
+          return { col: '#2266ff', wave: 1.2, label: 'BLUE' };
+        }
       }
     }
   }

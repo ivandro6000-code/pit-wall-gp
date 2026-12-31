@@ -10,6 +10,12 @@ en: {
   introPractice: 'Practice – in the garage. ↑ to leave, L for lap times & engineer feedback. Box anytime to debrief.',
   introQuali: 'Qualifying – garage. ↑ when ready for a flyer. Softs when dry. L = debrief & lap list.',
   introRace: 'Formation lap – warm the tyres, then line up for the start.', wx: ' Weather: {0}.',
+  goodLuck: 'Good luck – radio is open.',
+  goodLuckRace: 'Lights out… good luck. Gaps and strategy on this channel.',
+  goodLuckQuali: 'Good luck – one clean flyer when you’re ready.',
+  goodLuckPractice: 'Good luck out there – build the tyres, then push.',
+  gapAhead: 'Gap to {0} ahead is {1}s.',
+  gapBehind: 'Gap to {0} behind is {1}s.',
   sgBox: 'Stop-go at our box. 10 seconds, no tyres, no wing.', dtGo: 'Drive-through. Pit lane limit, no stop.', dtServed: 'Drive-through served. Push when clear.',
   timePenSet: '+{0}s. At the next stop the crew waits that long before touching the car.',
   dtSet: 'Drive-through. Enter the pits, do not stop, exit the lane.', sgSet: '10s stop-go at our garage. Hold 10s – crew must not touch the car.',
@@ -21,11 +27,11 @@ en: {
   red: 'Red flag – slow down and head for the pit lane.', punc: 'Puncture confirmed – box this lap, box box!',
   wetHeavy: 'Standing water – these slicks are dangerous. Box for full wets.', wetLight: 'Track is wet – inters or wets. You’re sliding, box when you can.',
   dryWetTyre: 'Track is dry – wet tyres will overheat. Box for slicks.', fwDmg: 'Front wing damage – understeer. We can fit a new wing on the next stop.',
-  tyreDone: 'Tyres are done – cliff is coming. Box for a fresh set.', tyreWear: 'Tyre wear around {0}% – plan a stop in the next couple of laps.',
+  tyreDone: 'Tyres are done – cliff is coming. Box for a fresh set.', tyreWear: 'Tyre wear around {0}% – plan a stop in the next couple of laps.', tyreCliffWarn: '{0}s near the cliff at {1}% – pace will drop hard soon.', tyreCliff: '{0}s over the cliff ({1}%). Sliding – box this lap if you can.',
   tyreHot: 'Tyres are overheating – short-shift, reduce mid-corner load.', tyreCold: 'Tyres still cold – give them a couple of corners, don’t push yet.',
   dmg: 'Car damage building – avoid kerbs and contact if you can.', sgPend: 'Stop-go pending – stop 10s at our garage. Crew cannot touch the car.',
   dtPend: 'Drive-through pending – enter the pits and go straight through, no stop.', tpPend: '+{0}s pending – next stop: crew waits that long first, or it adds at the finish.',
-  tlWarn: 'Track limits warnings – next breach is a +5s time penalty.', twoLaps: 'Two laps to go – bring it home, manage the tyres.',
+  tlWarn: 'Track limits – keep it inside the white line. Laps can be deleted.', twoLaps: 'Two laps to go – bring it home, manage the tyres.',
   lastLap: 'Last lap – push if you have the tyres, otherwise safe mode.', ersLow: 'ERS low – harvest on the straights, save a hit for the exit.',
   leading: 'You’re leading – keep it clean, consistent pace.', drsClose: 'Car ahead is within DRS range soon – stay close.', pPos: 'P{0} – pace is fine. Looking at weather and tyre life.',
   jokes: [
@@ -56,7 +62,7 @@ pt: {
   red: 'Bandeira vermelha – abranda e vai para a pit lane.', punc: 'Furo confirmado – entra nesta volta, box box!',
   wetHeavy: 'Aquaplanagem – estes slicks são perigosos. Entra para pneus de chuva.', wetLight: 'Pista molhada – intermédios ou chuva. Estás a derrapar, entra quando puderes.',
   dryWetTyre: 'Pista seca – os pneus de chuva vão sobreaquecer. Entra para slicks.', fwDmg: 'Asa dianteira danificada – subviragem. Podemos trocar na próxima paragem.',
-  tyreDone: 'Pneus no fim – o penhasco vem aí. Entra para um jogo novo.', tyreWear: 'Desgaste dos pneus perto de {0}% – planeia parar nas próximas voltas.',
+  tyreDone: 'Pneus no fim – o penhasco vem aí. Entra para um jogo novo.', tyreWear: 'Desgaste dos pneus perto de {0}% – planeia parar nas próximas voltas.', tyreCliffWarn: '{0} perto do cliff a {1}% – o ritmo vai cair já.', tyreCliff: '{0} passou o cliff ({1}%). Derrapagem – box nesta volta.',
   tyreHot: 'Pneus a sobreaquecer – menos carga a meio da curva.', tyreCold: 'Pneus ainda frios – dá-lhes umas curvas, não ataques já.',
   dmg: 'Dano no carro a aumentar – evita lancis e contacto.', sgPend: 'Stop-go pendente – pára 10s na nossa garagem. A equipa não pode tocar no carro.',
   dtPend: 'Drive-through pendente – entra nas boxes e passa direto, sem parar.', tpPend: '+{0}s pendentes – na próxima paragem a equipa espera esse tempo, ou soma-se no fim.',
@@ -91,7 +97,7 @@ es: {
   red: 'Bandera roja – reduce y ve al pit lane.', punc: 'Pinchazo confirmado – entra esta vuelta, ¡box box!',
   wetHeavy: 'Agua acumulada – estos slicks son peligrosos. Entra por neumáticos de lluvia.', wetLight: 'Pista mojada – intermedios o lluvia. Estás derrapando, entra cuando puedas.',
   dryWetTyre: 'Pista seca – los neumáticos de lluvia se sobrecalentarán. Entra por slicks.', fwDmg: 'Alerón delantero dañado – subviraje. Podemos cambiarlo en la próxima parada.',
-  tyreDone: 'Neumáticos acabados – llega el precipicio. Entra por un juego nuevo.', tyreWear: 'Desgaste cerca del {0}% – planea parar en un par de vueltas.',
+  tyreDone: 'Neumáticos acabados – llega el precipicio. Entra por un juego nuevo.', tyreWear: 'Desgaste cerca del {0}% – planea parar en un par de vueltas.', tyreCliffWarn: '{0} cerca del cliff al {1}% – el ritmo caerá pronto.', tyreCliff: '{0} pasó el cliff ({1}%). Resbala – box esta vuelta.',
   tyreHot: 'Neumáticos sobrecalentados – menos carga a mitad de curva.', tyreCold: 'Neumáticos aún fríos – dales un par de curvas, no ataques todavía.',
   dmg: 'El daño del coche aumenta – evita pianos y contactos.', sgPend: 'Stop-go pendiente – para 10s en nuestro garaje. El equipo no puede tocar el coche.',
   dtPend: 'Drive-through pendiente – entra en boxes y pasa directo, sin parar.', tpPend: '+{0}s pendientes – en la próxima parada el equipo espera ese tiempo, o se suma al final.',
@@ -238,10 +244,10 @@ Object.assign(I18N.ru, { playerNumber: 'Номер твоей машины (1–
 
 // AI difficulty: pace multiplier + how aggressively the AI attacks / defends
 const DIFFS = [
-  { k: 'diffEasy',   pace: 0.93, agg: 0.75 },
-  { k: 'diffNormal', pace: 1.00, agg: 1.00 },
-  { k: 'diffHard',   pace: 1.03, agg: 1.10 },
-  { k: 'diffPro',    pace: 1.06, agg: 1.20 }
+  { k: 'diffEasy',   pace: 0.96, agg: 0.80 },
+  { k: 'diffNormal', pace: 1.00, agg: 1.05 },
+  { k: 'diffHard',   pace: 1.01, agg: 1.15 },
+  { k: 'diffPro',    pace: 1.02, agg: 1.25 }
 ];
 let AI_DIFF = (() => { const v = +localStorage.getItem('pitwall-ai-diff'); return v >= 0 && v < DIFFS.length && localStorage.getItem('pitwall-ai-diff') != null ? v : 1; })();
 weekend.num = +localStorage.getItem('pitwall-number') || 0;   // 0 = use the seat's default number

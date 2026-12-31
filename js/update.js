@@ -1,6 +1,91 @@
+
+// ── Short onboard-style replay buffer (used on red flag) ──────
+const REPLAY_MAX = 90; // ~3s at 30fps samples
+function pushReplayFrame() {
+  if (!R || !R.go || R.flag === 4 || R.replay) return;
+  if (!R.replayBuf) R.replayBuf = [];
+  const snap = R.cars.map(c => ({
+    code: c.code, x: c.x, y: c.y, a: c.a, off: c.off, D: c.D, v: c.v, col: c.col, me: !!c.me
+  }));
+  R.replayBuf.push({ t: R.t, camX: R.cx, camY: R.cy, cars: snap });
+  if (R.replayBuf.length > REPLAY_MAX) R.replayBuf.shift();
+}
+function startRedFlagReplay() {
+  if (!R || !R.replayBuf || R.replayBuf.length < 10) return;
+  R.replay = {
+    frames: R.replayBuf.slice(),
+    i: 0,
+    t: 1.8 // play for up to ~this many seconds of wall time scaled
+  };
+  R.replayBuf = [];
+  tlNote('▶ Red flag – replaying the incident');
+  if (typeof eng === 'function') eng((typeof et === 'function' ? et('pre') : 'Engineer: ') + 'Red flag. Replaying the incident.');
+}
+function tickReplay(dt) {
+  if (!R || !R.replay) return false;
+  const rp = R.replay;
+  rp.i += Math.max(1, Math.floor(dt * 28));
+  if (rp.i >= rp.frames.length) {
+    R.replay = null;
+    return false;
+  }
+  const f = rp.frames[Math.min(rp.i, rp.frames.length - 1)];
+  R.cx = f.camX; R.cy = f.camY;
+  // Ghost positions for render: stash on R.replayGhosts
+  R.replayGhosts = f.cars;
+  return true;
+}
+
 /* Main simulation update (AI, race control, collisions) */
 // ── Update loop ──────────────────────────────────────────────
+
+/** FP/Quali pit-lane traffic: gap to nearest car ahead along the pit lane (by pitT). */
+function pitAheadGap(self) {
+  if (!R || !R.cars) return 999;
+  let best = 999;
+  const myT = self.pitT || 0;
+  for (const o of R.cars) {
+    if (o === self || o.dnf || o.hidden) continue;
+    if (!o.inPit || o.garage) continue;
+    // still in garage animation counts as blocking the bay merge zone
+    const oT = o.pitT != null ? o.pitT : (o.gF != null ? o.gF : -1);
+    if (oT < 0) continue;
+    let d = oT - myT;
+    if (d <= 0.002) continue; // behind or alongside
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/** True if the pit-lane merge zone in front of this garage is occupied. */
+function pitExitBlocked(self) {
+  if (!R || !R.cars) return false;
+  const myBay = self.pitT != null ? self.pitT : (self.gF != null ? self.gF : 0.45);
+  for (const o of R.cars) {
+    if (o === self || o.dnf || o.hidden) continue;
+    if (!o.inPit || o.garage) continue;
+    // car currently pulling out of a nearby bay
+    if (o.gU != null && o.gU < 1) {
+      const bay = o.gF != null ? o.gF : 0.45;
+      if (Math.abs(bay - myBay) < 0.06) return true;
+    }
+    const oT = o.pitT != null ? o.pitT : -1;
+    if (oT < 0) continue;
+    // someone in the fast/work lane right in front of our door
+    if (oT >= myBay - 0.02 && oT <= myBay + 0.10) return true;
+  }
+  return false;
+}
+
 function upd(dt) {
+  if (R && R.replay) {
+    if (tickReplay(dt)) return; // freeze sim while incident replay plays
+  }
+  if (R && R.flyover) {
+    updateFlyover(dt);
+    // Hold the field still during the flyover
+    return;
+  }
   if (!R.go) {
     if (R.formation && !R.tyreSel) {
       formationLap(dt);
@@ -42,7 +127,10 @@ function upd(dt) {
       //  redPhase: 'stop' → cars slow & head to pits
       //            'pits' → everyone in pit lane / held
       //            then restart in race order from pit exit
-      if (!R.redPhase) R.redPhase = 'stop';
+      if (!R.redPhase) {
+        R.redPhase = 'stop';
+        startRedFlagReplay();
+      }
       R.redT -= dt;
 
       if (R.redPhase === 'stop') {
@@ -445,31 +533,51 @@ function upd(dt) {
       }
 
       // FP / Quali: wait in the garage, then roll down pit lane when released.
+      // Do not leave the bay if the merge zone is occupied – hold and yield.
       if (c.garage) {
         c.v = 0;
         const p = garagePose(c.pitT || 0.45, 0);        // parked nose-in, tyres heating in the blankets
         c.x = p[0]; c.y = p[1]; c.a = p[2];
         heatTyre(c, dt, 0, 0, false, false, true);
         if (R.t >= (c.releaseAt || 0) && tyresReady(c)) {
-          c.garage = false;
-          c.inPit = true;
-          c.blanket = false;
-          c.gF = c.pitT || 0.45; c.gU = 0;              // drive out of the garage
+          if (pitExitBlocked(c)) {
+            // Wait for clear pit lane / teammate exit – stagger naturally
+            c.releaseAt = R.t + 0.6 + Math.random() * 0.8;
+          } else {
+            c.garage = false;
+            c.inPit = true;
+            c.blanket = false;
+            c.gF = c.pitT || 0.45; c.gU = 0;              // drive out of the garage
+          }
         }
         continue;
       }
 
       if (c.inPit && R.mode !== 'race' && c.gU != null && c.gU < 1) {
-        c.gU = Math.min(1, c.gU + dt / GARAGE_EXIT_T);
+        // Slow the exit roll if another car is already in the merge zone
+        const blocked = pitExitBlocked(c);
+        const exitRate = blocked ? GARAGE_EXIT_T * 1.85 : GARAGE_EXIT_T;
+        c.gU = Math.min(1, c.gU + dt / exitRate);
         const p = garagePose(c.gF, c.gU);
         c.x = p[0]; c.y = p[1]; c.a = p[2];
-        c.v = 34 * GAME_SPEED_FACTOR;
+        c.v = (blocked ? 16 : 34) * GAME_SPEED_FACTOR;
         if (c.gU >= 1) { c.pitT = c.gF + GARAGE_FWD / Math.max(1, PLEN); c.gU = null; c.pitLat = WORK_LAT; }
         continue;
       }
 
       if (c.inPit && R.mode !== 'race') {
-        const speed = ((c.pitT < 0.14 || c.pitT > 0.88) ? 150 : 80) * GAME_SPEED_FACTOR;
+        let speed = PIT_SPEED;
+        // Keep a clear gap to the car ahead in the pit lane – no overlapping
+        const gap = pitAheadGap(c);
+        const minGap = 0.045; // ~ fraction of pit lane (~ spacing of one car + buffer)
+        if (gap < minGap) {
+          // Scale speed down hard when too close; full stop if almost touching
+          const k = Math.max(0, gap / minGap);
+          speed *= k * k * 0.85;
+          if (gap < 0.018) speed = Math.min(speed, 12 * GAME_SPEED_FACTOR);
+        } else if (gap < minGap * 1.8) {
+          speed *= 0.55 + 0.45 * ((gap - minGap) / (minGap * 0.8));
+        }
         c.pitT += dt * speed / PLEN;
         c.v = speed;
         if (c.pitT >= 1) {
@@ -497,7 +605,7 @@ function upd(dt) {
           c.t = R.wxIdx === 2 ? 4
               : R.wxIdx === 1 ? (Math.random() < 0.2 ? 4 : 3)
               : (Math.random() * 3 | 0);
-          c.w = 0; c.tyreT = pitTyreTemp(c.t); c.punc = 0; c.spin = 0; c.sa = 0;
+          c.w = 0; c.grain = 0; c.blister = 0; c.tyreT = pitTyreTemp(c.t); c.punc = 0; c.spin = 0; c.sa = 0;
           c.pl += [3, 5, 8, 5, 6][c.t] + (Math.random() * 2 | 0);
           if (c.pl > R.laps - 2) c.pl = 0;
         }
@@ -517,21 +625,33 @@ function upd(dt) {
         continue;
       }
       const dmgMul = 1 - 0.004 * (c.dmg || 0);
-      let t = V[i] * c.skill * TYR[c.t].p * tfc(c.w, c.t) * tyreGrip(c.tyreT || 90, c.t) * R.weather.grip * dmgMul;
-      t *= R.adapt * DIFFS[AI_DIFF].pace;   // pace matching (ai.js) x chosen AI difficulty
-      t *= c.lapF || 1;   // lap-to-lap consistency (personality)
-      // Personality: braking point. 'shed' = how much speed still has to be lost over the next few samples.
-      // Brave drivers (brk>0) carry extra speed into the braking zone, scared ones (brk<0) lift much earlier.
+      // Base ideal from track envelope, then realistic corner look-ahead (ai.js)
+      let baseIdeal = V[i] * c.skill * TYR[c.t].p * tfc(c.w, c.t) * tyreGrip(c.tyreT || 90, c.t, c) * R.weather.grip * dmgMul * Math.sqrt(massK(c));
+      baseIdeal *= R.adapt * DIFFS[AI_DIFF].pace;
+      baseIdeal *= c.lapF || 1;
+      const corner = (typeof aiCornerTarget === 'function') ? aiCornerTarget(c, i, baseIdeal) : null;
+      let t = corner ? corner.speed : baseIdeal;
+      // AI ERS: deploy when attacking, defending a close gap, or on long straights with battery left
+      if (c.ers == null) c.ers = 100;
+      const straight = V[i] > (V[(i + N - 4) % N] * 0.98) && V[i] > 260 && !(c._cornerPhase === 'entry' || c._cornerPhase === 'mid');
+      const wantErs = !c.pit && c.ers > 8 && !(R.sc || R.scPhase || R.flag) && (
+        (c.atkSide && c.ers > 15) || (straight && c.ers > 25) || ((c.defOff != null) && c.ers > 30 && Math.random() < 0.4)
+      );
+      if (wantErs) {
+        c.ersOn = true;
+        t *= 1.10;
+        c.ers = Math.max(0, c.ers - 16 * dt);
+      } else {
+        c.ersOn = false;
+        c.ers = Math.min(100, c.ers + ((R.sc || R.scPhase) ? 10 : 3.5) * dt);
+      }
+      // Lock-ups: only very brave + inconsistent drivers who are still way over the planned speed in a heavy brake zone
       {
         const shed = Math.max(0, (V[i] - V[(i + 6) % N]) / Math.max(1, V[i]));
-        if (shed > 0.02 && !c.pit) {
-          const bk = c.brk || 0;
-          t *= bk >= 0 ? 1 + 0.22 * bk * shed : 1 + 0.45 * bk * shed;
-          // Over-the-limit lock-ups: only brave + inconsistent drivers, worse in the wet
-          if (bk > 0.45 && shed > 0.2 && c.v > V[i] * 1.05 && !(c.spin > 0) && !c.punc &&
-              Math.random() < 0.004 * bk * (1 - (c.cons == null ? .8 : c.cons)) * (R.wxIdx ? 2 : 1) * dt) {
-            c.spin = 1.2; c.sa = 0;
-          }
+        const bk = c.brk || 0;
+        if (bk > 0.5 && shed > 0.22 && c.v > t * 1.12 && !(c.spin > 0) && !c.punc &&
+            Math.random() < 0.003 * bk * (1 - (c.cons == null ? .8 : c.cons)) * (R.wxIdx ? 2 : 1) * dt) {
+          c.spin = .7 + Math.random() * .9; c.spinDir = Math.random() < .5 ? -1 : 1; c.sa = 0;
         }
       }
       // Manage pace for tyre temp before applying speed
@@ -542,10 +662,10 @@ function upd(dt) {
       if (c.punc) t *= .55;
       else if (!c.pit && Math.random() < (c.w > 90 ? .01 * (c.w - 90) / 10 : 0) * dt) punct(c);
       if (c.spin > 0) {
-        c.spin -= dt; c.sa += 8 * GAME_SPEED_FACTOR * dt; t = Math.min(t, 40 * GAME_SPEED_FACTOR);
+        c.spin -= dt; c.sa += (c.spinDir || 1) * (5 + 4 * Math.min(1, c.spin)) * GAME_SPEED_FACTOR * dt; t = Math.min(t, 40 * GAME_SPEED_FACTOR);
         if (R.t - R.skT > .04) { R.skT = R.t; R.skids.push([c.x, c.y, c.a]); if (R.skids.length > 700) R.skids.shift(); }
         if (c.spin <= 0) c.sa = 0;
-      } else if (sl && !c.pit && c.v > 150 * GAME_SPEED_FACTOR && V[i] < 300 * GAME_SPEED_FACTOR && Math.random() < sl * .02 * dt) { c.spin = 1.6; c.sa = 0; }
+      } else if (sl && !c.pit && c.v > 150 * GAME_SPEED_FACTOR && V[i] < 300 * GAME_SPEED_FACTOR && Math.random() < sl * .02 * dt) { c.spin = 1.1 + Math.random(); c.spinDir = Math.random() < .5 ? -1 : 1; c.sa = 0; }
       if (!(c.spin > 0)) {   // rain: occasional aquaplaning drift (brief speed loss, nose wobbles, car slides wide)
         if (R.wxIdx >= 1 && !c.pit && c.v > 140 * GAME_SPEED_FACTOR && !(c.drift > 0) && !(R.sc || R.scPhase) &&
             Math.random() < R.wxIdx * 0.012 * (1 + 3 * sl) * (1 - 0.6 * (c.cons == null ? 0.8 : c.cons)) * dt) {
@@ -557,6 +677,7 @@ function upd(dt) {
           c.off = Math.max(-W / 2 - 4, Math.min(W / 2 + 4, c.off + c.driftDir * 16 * GAME_SPEED_FACTOR * dt));
         } else c.sa = 0;
       }
+      const tFree = t; // speed with no flag or traffic
       if (R.flag === 4) {
         t = 0; // red flag – stop
       } else if (R.scPhase === 'vsc') {
@@ -588,7 +709,9 @@ function upd(dt) {
 
       if (c.pit) {
         c.drs = false;
-        t = Math.min(t, 95 * GAME_SPEED_FACTOR);
+        t = Math.min(t, PIT_SPEED); c.v = Math.min(c.v, PIT_SPEED);
+        if (c.pit == 1 && c.jBox != null) t = Math.min(t, Math.max(18 * GAME_SPEED_FACTOR, Math.sqrt(520 * Math.max(0, (c.jBox - j) * step))));
+        if (!(c.hold > 0)) { t = pitQueue(c, t); c.v = Math.min(c.v, t); }
         // Two lanes: fast lane to drive through, working lane to stop at the box, back to the fast lane to leave
         const wantWork = (c.pit == 1 && c.jBox != null && j >= c.jBox - 6) || (c.pit == 2 && c.hold > 0);
         if (c.laneL == null) c.laneL = FAST_LAT;
@@ -598,12 +721,32 @@ function upd(dt) {
         c.off += Math.max(-140 * dt, Math.min(140 * dt, offT - c.off));
         if (c.pit == 2 && j >= PN - 10) c.pit = 0;
       } else {
-        c.lane = RLINE[i] * (0.7 + 0.3 * (c.cons == null ? .8 : c.cons));   // follow the racing line
-        c.tOff = noPass ? c.lane * 0.5 : c.lane;
+        // Racing line from realistic corner model (outside → apex → outside)
+        // with a small stable personal bias already baked into corner.off
+        {
+          const edge = W / 2 - 14;
+          if (corner && corner.off != null) {
+            c.lane = Math.max(-edge, Math.min(edge, corner.off));
+          } else {
+            const cons = c.cons == null ? 0.8 : c.cons;
+            c.lane = Math.max(-edge, Math.min(edge, RLINE[i] * (0.55 + 0.45 * cons)));
+          }
+          // Occasional minor line tweak over a stint (not every corner)
+          if (c.lineStyleT == null) c.lineStyleT = 30 + Math.random() * 40;
+          c.lineStyleT -= dt;
+          if (c.lineStyleT <= 0) {
+            c.lineBias = Math.max(-0.55, Math.min(0.55, (c.lineBias || 0) + (Math.random() - 0.5) * 0.2));
+            c.lineStyleT = 25 + Math.random() * 45;
+          }
+        }
+        // Hold the line more tightly mid-corner; allow freer movement on straights / defence
+        const phaseHold = c._cornerPhase === 'mid' ? 0.92 : c._cornerPhase === 'entry' ? 0.85 : 1;
+        c.tOff = noPass ? c.lane * 0.5 : c.lane * phaseHold + (c.lane * (1 - phaseHold));
         // Racecraft: attack / defend / slipstream / DRS (js/ai.js) – replaces the old
         // 'trail the car ahead at 96 % speed' rule that stopped AI cars from ever overtaking.
         if (!noPass) t = aiRacecraft(c, t, i, dt);
         else c.drs = false;   // no DRS under SC / yellow
+        t = aiSpace(c, t, dt, tFree);
         // Avoid the player while sharing the racing line / close alongside.
         // If the player is off-track / gravel, AI keep racing — do not park behind them.
         const me = R.me;
@@ -623,24 +766,37 @@ function upd(dt) {
             c.tOff = Math.max(-W / 2 + 10, Math.min(W / 2 - 10, (c.off || 0) + prefer * 14));
           }
         }
-        // Faster lateral movement so separation and attack/defence feel responsive
-        // Smooth lateral motion: the car eases toward the target line with a limited sideways acceleration,
-        // so a defensive move is one fluid arc (steer in, ease out) instead of a snap.
-        const latMax = Math.min(80 * GAME_SPEED_FACTOR, Math.max(12 * GAME_SPEED_FACTOR, c.v * 0.26)); // can't go sideways faster than it rolls forward
-        const err = c.tOff - c.off, ACC = 105 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR;
-        const lim = Math.min(latMax, Math.sqrt(2 * ACC * Math.abs(err)) + 1);   // brake the sideways speed before arriving
-        const want = Math.max(-lim, Math.min(lim, err * 2.6 * GAME_SPEED_FACTOR));
+        // Smooth lateral motion: ease toward the target line with limited sideways acceleration.
+        // Mid-corner: reduce authority so they hold the apex instead of darting.
+        // Straights / defence: allow quicker moves for racecraft.
+        const phase = c._cornerPhase || 'straight';
+        const latScale = phase === 'mid' ? 0.55 : phase === 'entry' ? 0.72 : phase === 'exit' ? 0.85 : 1.0;
+        const latMax = Math.min(72 * GAME_SPEED_FACTOR * latScale, Math.max(10 * GAME_SPEED_FACTOR, c.v * 0.22 * latScale));
+        const err = c.tOff - c.off;
+        const ACC = (phase === 'mid' ? 70 : phase === 'entry' ? 85 : 100) * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR;
+        const lim = Math.min(latMax, Math.sqrt(2 * ACC * Math.abs(err)) + 1);
+        const want = Math.max(-lim, Math.min(lim, err * (phase === 'mid' ? 1.6 : 2.2) * GAME_SPEED_FACTOR));
         c.latV = (c.latV || 0) + Math.max(-ACC * dt, Math.min(ACC * dt, want - (c.latV || 0)));
         c.off += c.latV * dt;
       }
 
       const prevV = c.v;
-      // Slightly higher accel when DRS is open so they actually use the straight
-      const accelCap = (c.drs ? 310 : 260) * GAME_SPEED_FACTOR;
-      c.v += Math.max(-620 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * dt, Math.min(accelCap * dt, t - c.v));
+      // Asymmetric accel / brake so corner entry is a smooth lift→brake, exit is progressive throttle
+      // (matches real racing games rather than a single hard clamp toward V[i])
+      const phase = c._cornerPhase || 'straight';
+      let accelCap = (c.drs ? 300 : 250) * GAME_SPEED_FACTOR;
+      c._acc = (c._acc ?? 1) + ((phase === 'exit' ? .88 : phase === 'mid' ? .55 : 1) - (c._acc ?? 1)) * Math.min(1, dt * 5);
+      accelCap *= massK(c) * c._acc * (1.4 - .8 * Math.min(1, c.v / VT));          // build throttle gradually out of the corner
+      let brakeCap = 580 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR;
+      if (phase === 'entry') brakeCap = 640 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR;
+      if (R.wxIdx === 1) brakeCap *= 0.85;
+      if (R.wxIdx === 2) brakeCap *= 0.68;
+      const dv = t - c.v;
+      if (dv >= 0) c.v += Math.min(accelCap * dt, dv);
+      else c.v += Math.max(-brakeCap * dt, dv);
       // Hard braking leaves black rubber on the track (all cars)
-      const braking = prevV - c.v > 180 * GAME_SPEED_FACTOR * dt && c.v > 80 * GAME_SPEED_FACTOR && !c.pit && Math.abs(c.off || 0) < W / 2 + 8;
-      const locking = prevV - c.v > 350 * GAME_SPEED_FACTOR * dt && c.v > 120 * GAME_SPEED_FACTOR;
+      const braking = prevV - c.v > 160 * GAME_SPEED_FACTOR * dt && c.v > 80 * GAME_SPEED_FACTOR && !c.pit && Math.abs(c.off || 0) < W / 2 + 8;
+      const locking = prevV - c.v > 320 * GAME_SPEED_FACTOR * dt && c.v > 120 * GAME_SPEED_FACTOR;
       if ((braking || locking || (c.spin > 0)) && R.t - (c._skT || 0) > 0.04) {
         c._skT = R.t;
         R.skT = R.t;
@@ -648,7 +804,7 @@ function upd(dt) {
         if (R.skids.length > 2500) R.skids.shift();
       }
       const prevLap = Math.floor(Math.max(0, c.D) / L);
-      c.D += c.v * dt;
+      c.D += c.v * dt / lineRatio(c);
       const newLap = Math.floor(Math.max(0, c.D) / L);
       if (newLap > prevLap) {
         if (prevLap >= 1) {
@@ -668,9 +824,10 @@ function upd(dt) {
         const cornerLoad = Math.max(0, (V[i] < VT * 0.75 ? (VT - V[i]) / VT : 0));
         heatTyre(c, dt, c.v, cornerLoad * 90, braking, c.v > 80 * GAME_SPEED_FACTOR, !!c.pit);
       }
+      steer(c, dt);
       [c.x, c.y, c.a] = at(c.D, c.off);
       {   // nose points along the actual path (tangent + sideways drift), not just along the track
-        const want = c.pit || !(c.v > 20 * GAME_SPEED_FACTOR) ? 0 : Math.atan2(c.latV || 0, c.v);
+        const want = Math.max(-.5, Math.min(.5, Math.atan2(c.side_v || 0, Math.max(c.v, 30))));
         c.hd = (c.hd || 0) + (want - (c.hd || 0)) * Math.min(1, dt * 7);
         c.offPrev = c.off;
         c.a += c.hd;
@@ -729,9 +886,9 @@ function upd(dt) {
             if (dD < CAR_LEN * 0.5 && absOff < CAR_WID * 0.9) {
               b.v = Math.min(b.v, a.v * 0.92 + dD * 0.8);
             }
-            if (dD < CAR_LEN * 0.8 && absOff < CAR_WID * 0.8) {
+            if (dD < CAR_LEN * 1.08 && absOff < CAR_WID * 0.8) {
               // Force a small gap along the track (nose-to-tail ≈ 0.2 car length)
-              b.D = a.D - CAR_LEN * 0.8;
+              b.D = Math.max(b.D - 30 * dt, Math.min(b.D, a.D - CAR_LEN * 1.08));
               b.v = Math.min(b.v, a.v * 0.88);
             }
           }

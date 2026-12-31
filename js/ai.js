@@ -23,7 +23,7 @@ function freeSide(ref, side, maxDist, self) {
   let best = Math.max(0, side > 0 ? edge - (ref.off || 0) : edge + (ref.off || 0));
   for (const o of R.cars) {
     if (o === ref || o === self || o.dnf || o.hidden || o.garage || o.pit || o.hold > 0) continue;
-    if (Math.abs(o.D - ref.D) > maxDist) continue;
+    if (Math.abs(lapGap(o.D - ref.D)) > maxDist) continue;
     const dOff = (o.off || 0) - (ref.off || 0);
     if (side > 0 && dOff > 0) best = Math.min(best, dOff);
     if (side < 0 && dOff < 0) best = Math.min(best, -dOff);
@@ -45,7 +45,7 @@ function racingRoom(c, t, tOff) {
   let abreast = 0, rear = true, grpV = 0;
   for (const o of R.cars) {
     if (o === c || o.dnf || o.hidden || o.garage || o.pit || o.hold > 0 || o.inPit) continue;
-    const dD = o.D - c.D;
+    const dD = lapGap(o.D - c.D);
     if (dD > 30 || dD < -30) continue;
     const dl = (o.off || 0) - cOff, adl = Math.abs(dl);
     if (adl > 56) continue;
@@ -75,7 +75,7 @@ function racingRoom(c, t, tOff) {
 function lineBlocked(c, off, skip) {
   for (const o of R.cars) {
     if (o === c || o === skip || o.dnf || o.hidden || o.garage || o.pit || o.hold > 0 || o.inPit) continue;
-    const dD = o.D - c.D;
+    const dD = lapGap(o.D - c.D);
     if (dD < -18 || dD > 36) continue;
     if (Math.abs((o.off || 0) - off) < 22) return true;
   }
@@ -114,24 +114,39 @@ function aiRacecraft(c, t, i, dt) {
   let defending = false, defLine = 0;
   let attacking = false, atkLine = 0, gpA = 999;
 
-  // ── Defence: pick a line, commit to it, max 2 moves per attacker ─────────
+  // ── Defence: cover the attacker's line, hold it into the corner (realistic blocking) ──
+  // Strong defenders get more position switches and react sooner; weak ones leave gaps.
   if (b !== c.defTgt && !(b && c.defTgt && b.code && b.code === c.defTgt.code)) {
     c.defTgt = b; c.defMoves = 0; c.defOff = null;
   }
   if (b && Math.abs(b.off || 0) < W / 2 + 16) {
     const gapB = c.D - b.D;
     const closing = (b.v || 0) - (c.v || 0);
-    const threatWindow = closing > 18 ? 120 : 85;
-    if (gapB > 3 && gapB < threatWindow && b.v > c.v - 35) {
-      if (c.defT <= 0 && (c.defMoves || 0) < 2) {
-        const strength = 0.55 + 0.45 * c.def;          // good defenders cover the attacker's line fully
-        c.defOff = clamp((c.lane || 0) + ((b.off || 0) - (c.lane || 0)) * strength);
+    const threatWindow = closing > 12 ? 140 : 95;   // react earlier when closing fast
+    const maxMoves = 3 + Math.floor((c.def || 0.7) * 2); // 3–5 moves depending on defence skill
+    if (gapB > 2 && gapB < threatWindow && b.v > c.v - 40) {
+      // Prefer covering the attacker's CURRENT offset, then the inside for the next corner
+      const a0 = (i + N - 3) % N, b0 = (i + 5) % N;
+      const cr = (typeof tx !== 'undefined') ? (tx[a0] * ty[b0] - ty[a0] * tx[b0]) : 0;
+      const insideSign = cr > 0 ? -1 : 1; // rough inside of upcoming bend
+      const attackerOff = b.off || 0;
+      // Re-cover when attacker switches sides or first engage
+      const needMove = c.defOff == null || Math.abs(attackerOff - (c.defOff || 0)) > 14;
+      if (c.defT <= 0 && (c.defMoves || 0) < maxMoves && needMove) {
+        const strength = 0.72 + 0.28 * (c.def || 0.7); // high-def almost fully covers
+        // Blend: cover attacker, with a bias to the inside of the next corner when close
+        let cover = (c.lane || 0) + (attackerOff - (c.lane || 0)) * strength;
+        if (gapB < 55 && Math.abs(cr) > 0.06) {
+          cover = cover * 0.55 + (attackerOff * 0.25 + insideSign * 16 * strength) * 0.45;
+        }
+        c.defOff = clamp(cover);
         c.defMoves = (c.defMoves || 0) + 1;
-        c.defT = 0.35 + (1 - c.def) * 0.9;              // reaction time
+        c.defT = 0.22 + (1 - (c.def || 0.7)) * 0.85; // better defenders react faster
       }
       if (c.defOff != null) {
         defending = true; defLine = c.defOff;
-        t *= 1 + 0.012 * c.def;
+        // Slightly hold speed when defending hard (don't open the door by lifting early)
+        t *= 1 + 0.018 * (c.def || 0.7);
       }
     } else if (gapB >= threatWindow) {
       c.defMoves = 0; c.defOff = null;
@@ -272,6 +287,128 @@ function aiRacecraft(c, t, i, dt) {
   return t;
 }
 
+// ── Realistic cornering (look-ahead braking + phase-aware line) ─
+// Inspired by how modern racing games (F1 series, iRacing-style AI,
+// Assetto Corsa) drive: read the track ahead, brake to a planned apex
+// speed, trail a little on entry, open the radius on exit, and never
+// snap laterally mid-corner.
+//
+// Returns { speed, off } – target speed and lateral offset for this frame.
+function aiCornerTarget(c, i, baseSpeed) {
+  const gs = GAME_SPEED_FACTOR;
+  const bk = c.brk == null ? 0 : c.brk;          // bravery: + late brake, − early
+  const cons = c.cons == null ? 0.8 : c.cons;    // consistency → cleaner line
+  const edge = W / 2 - 14;
+
+  // 1) Look-ahead: find the slowest ideal speed in the next ~1.6–2.2 s of track
+  //    and the sample where it occurs (approx apex of the next problem).
+  const lookSamples = Math.max(10, Math.min(48, Math.round(N * 0.07)));
+  let minV = V[i], minAt = 0, sumV = 0;
+  for (let k = 1; k <= lookSamples; k++) {
+    const idx = (i + k) % N;
+    const vv = V[idx];
+    sumV += vv;
+    if (vv < minV) { minV = vv; minAt = k; }
+  }
+  const avgAhead = sumV / lookSamples;
+  const vNow = Math.max(40 * gs, c.v || baseSpeed);
+  const distToMin = minAt * step;
+
+  // Classify phase from curvature trend (V drops = entry, V rises = exit)
+  const vBehind = V[(i + N - 6) % N];
+  const vAhead3 = V[(i + 3) % N];
+  const vAhead8 = V[(i + 8) % N];
+  const isEntry = vAhead3 < V[i] * 0.97 || vAhead8 < V[i] * 0.94;
+  const isExit  = V[i] < vBehind * 0.98 && vAhead8 > V[i] * 1.02;
+  const isMid   = !isEntry && !isExit && V[i] < VT * 0.78;
+
+  // 2) Planned apex speed – bravery moves the target a little
+  //    (brave drivers carry more; cautious ones leave margin)
+  let apexV = minV * (1 + 0.06 * bk) * (0.97 + 0.03 * cons);
+  apexV = Math.max(70 * gs, Math.min(VT, apexV));
+
+  // 3) Required deceleration to hit apexV by the slowest point
+  //    a = (v² − u²) / (2s). Cap to realistic brake G so they don't dive-bomb.
+  let target = baseSpeed;
+  if (distToMin > step * 2 && vNow > apexV) {
+    const needDec = (vNow * vNow - apexV * apexV) / (2 * Math.max(distToMin, step * 2));
+    // Dry peak ~250–280 u/s² in this scale; wet less; brave allows slightly higher
+    const maxDec = (230 + 40 * Math.max(0, bk)) * gs * gs * (R.wxIdx === 0 ? 1 : R.wxIdx === 1 ? 0.82 : 0.65);
+    if (needDec > maxDec * 0.35) {
+      // In the braking zone: target the speed we can still make if we brake now
+      const reachable = Math.sqrt(Math.max(0, apexV * apexV + 2 * maxDec * distToMin));
+      target = Math.min(baseSpeed, reachable);
+      // Trail-brake: as we get close to the apex, ease off the hard target
+      // so the car rotates instead of locking up and understeering wide
+      if (minAt < 10) {
+        const trail = minAt / 10;
+        target = target * (0.55 + 0.45 * trail) + apexV * (0.45 * (1 - trail));
+      }
+    }
+  }
+
+  // 4) Exit: open throttle progressively – never jump from apex speed to full
+  if (isExit) {
+    const open = Math.min(1, (vAhead8 - V[i]) / Math.max(40 * gs, VT * 0.15));
+    const exitTarget = V[i] * (0.92 + 0.10 * open) * (1 + 0.03 * Math.max(0, bk));
+    target = Math.max(target, Math.min(baseSpeed, exitTarget));
+  }
+
+  // 5) Mid-corner: prioritise stability – hold near ideal, small margin
+  if (isMid) {
+    target = Math.min(target, V[i] * (0.96 + 0.03 * cons));
+  }
+
+  // 6) Smooth the target so speed doesn't oscillate sample-to-sample
+  //    (this is what made corners look "strange" – V[i] alone is noisy)
+  if (c._aiSpd == null) c._aiSpd = target;
+  const maxRise = (isExit ? 220 : 140) * gs * gs;   // throttle build-up
+  const maxDrop = (isEntry ? 320 : 200) * gs * gs;  // brake bite
+  // dt is not passed here; approximate with a soft exponential toward target
+  const blend = isEntry ? 0.22 : isExit ? 0.14 : 0.10;
+  const f = Math.min(3, Math.max(.1, (R.t - (c._ct ?? R.t - 1 / 60)) * 60)); c._ct = R.t;
+  let next = c._aiSpd + (target - c._aiSpd) * (1 - Math.pow(1 - blend, f));
+  // Absolute rate caps relative to previous target
+  next = Math.max(c._aiSpd - maxDrop * 0.05 * f / 3, Math.min(c._aiSpd + maxRise * 0.05 * f / 3, next));
+  c._aiSpd = next;
+  target = next;
+
+  // 7) Phase-aware racing line (classic outside → apex → outside)
+  //    RLINE already encodes this; we weight it by phase and personality.
+  let line = (typeof RLINE !== 'undefined' && RLINE[i] != null) ? RLINE[i] : 0;
+  // On entry, bias slightly more outside so the apex approach is clean
+  if (isEntry) {
+    const a0 = (i + N - 3) % N, b0 = (i + 6) % N;
+    const cr = (typeof tx !== 'undefined') ? (tx[a0] * ty[b0] - ty[a0] * tx[b0]) : 0;
+    const outside = cr > 0 ? -1 : 1; // opposite of apex side
+    line = line * 0.85 + outside * edge * 0.12;
+  }
+  // Mid: commit to the geometric apex
+  if (isMid) line *= 1.05;
+  // Exit: open the radius (move toward outside) for traction
+  if (isExit) {
+    const a0 = (i + N - 2) % N, b0 = (i + 5) % N;
+    const cr = (typeof tx !== 'undefined') ? (tx[a0] * ty[b0] - ty[a0] * tx[b0]) : 0;
+    const outside = cr > 0 ? -1 : 1;
+    line = line * 0.7 + outside * edge * 0.18;
+  }
+
+  // Personal bias (stable per driver) – subtle, not wild
+  if (c.lineBias == null) {
+    c.lineBias = ((c.atk || 0.7) - 0.55) * 0.55 + (Math.random() - 0.5) * 0.35;
+    c.lineBias = Math.max(-0.55, Math.min(0.55, c.lineBias));
+  }
+  line += c.lineBias * edge * 0.10;
+  // Consistency keeps them nearer the ideal line
+  line *= 0.55 + 0.45 * cons;
+  line = Math.max(-edge, Math.min(edge, line));
+
+  // Store phase for other systems (defence prefers holding line mid-corner)
+  c._cornerPhase = isEntry ? 'entry' : isExit ? 'exit' : isMid ? 'mid' : 'straight';
+
+  return { speed: Math.max(40 * gs, target), off: line };
+}
+
 // ── Pace matching (gentle) ────────────────────────────────────
 const AI_REF = 0.965;
 function trackPlayerPace(dt) {
@@ -286,5 +423,6 @@ function trackPlayerPace(dt) {
 }
 function aiPaceAdapt() {
   if (R.mode !== 'race' || R.pm == null) return 1;
-  return Math.max(0.85, Math.min(1.04, R.pm / AI_REF));
+  // Match the player's shown pace tightly so AI stays raceable
+  return Math.max(0.92, Math.min(1.05, R.pm / AI_REF));
 }

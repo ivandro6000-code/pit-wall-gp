@@ -41,7 +41,7 @@ function setTransmissionMode(mode, notify) {
     tlNote('Transmission: ' + (mode === 'manual' ? 'MANUAL · H up / J down' : 'AUTOMATIC') + ' (M)');
   }
 }
-const STEERING_SENSITIVITY_MIN = 10, STEERING_SENSITIVITY_MAX = 150;
+const STEERING_SENSITIVITY_MIN = 10, STEERING_SENSITIVITY_MAX = 300;
 let STEERING_SENSITIVITY = (() => {
   const saved = localStorage.getItem('pitwall-steering-sensitivity');
   if (saved === null) return 100;
@@ -139,19 +139,26 @@ let WALL_IN = 46, WALL_OUT = 52;    // visible wall: inner / outer face
 let TYRE_ROWS = [41, 32];           // tyre stack row centres (against the wall)
 let RUN_IN = 4, RUN_OUT = 46;       // gravel / tarmac run-off band
 let KERB_W = 12;                    // kerb band width
+const PIT_WALL_FROM = -7, PIT_WALL_TO = 39; // track samples around the start line
 let LIM_N = new Float32Array(0), LIM_P = new Float32Array(0); // car-centre limit per sample, side -1 / +1
 const wallLim = (i, sd) => W / 2 + (sd > 0 ? LIM_P : LIM_N)[((i % N) + N) % N];
 let lastDrs = false;
 let CURLS = null;                    // last curl/spike removal stats {loops, spikes}
 let STRAIGHTEN = null;               // last squiggle-straightening stats {changed, maxMove}
 const STRAIGHTEN_MAX_DEV = 14;       // wobble zones that stay within this sideways distance (world units) become straight
+const CORNER_MAX_TURN = 0.21;       // max heading change per track sample (radians) – lower = rounder corners
+const CORNER_MAX_JUMP = 0.07;       // max change in that turn rate between neighbouring samples
+let SMOOTH;
 let BYP = null;                      // Monza bypass road: {a, b, n, pts, hw} (null on every other circuit)
 const BYPASS_MAX_SPEED = 150;        // speed limit on the bypass road (game units/s ≈ 117 km/h) – no free time gain
 let RUN_T = null, RUN_S = null, RPG = null, RPT = null; // run-off type/side per sample, drawn paths
 let PS = 1, PLEN = 1; // pit lane side (+1/-1) and its length
-let MARSHALS = []; // {i, s, x, y, a, ph} track sample, side, world pos, facing, phase for wave
+let MARSHALS = [];
+let DETAIL_MARKERS = []; // 100m/50m boards, corner numbers, camera towers // {i, s, x, y, a, ph} track sample, side, world pos, facing, phase for wave
 let IS_STREET = false; // street circuit: tight walls, grey city surface, no grass
 let IS_NIGHT = false;  // night race: dark sky, floodlights
 let IS_SAND = false;   // desert tracks: sand runoff instead of gravel/grass
+let IS_PARK = false;   // park / forest circuits – darker grass
+let IS_POWER = false;  // high-speed power circuits – long runoff
 let CURB_A = '#d22', CURB_B = '#fff'; // kerb stripe colours (set per track)
-let TREES = [], PICNICS = [], BUSHES = [], BUILDINGS = [], LAMPS = [], BOARDS = [], FLOWERS = [], PALMS = []; // scenery
+let TREES = [], PICNICS = [], BUSHES = [], BUILDINGS = [], LAMPS = [], BOARDS = [], FLOWERS = [], PALMS = [], LANDMARKS = []; // scenery

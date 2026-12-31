@@ -17,9 +17,18 @@ function car(c) {
   // symmetric shape: half = points on the +y side from front to back
   const sym = (half, f) => poly(half.concat(half.slice().reverse().map(p => [p[0], -p[1]])), f);
 
-  // shadow
-  g.fillStyle = 'rgba(0,0,0,0.28)';
-  g.beginPath(); g.ellipse(-0.1, 0.1, 2.95, 1.1, 0, 0, 6.3); g.fill();
+  // Soft multi-layer penumbra shadow (AO contact + directional soft shadow)
+  const shLayers = [
+    [0.28, 0.32, 3.25, 1.28, 0.06],
+    [0.18, 0.22, 3.05, 1.16, 0.09],
+    [0.10, 0.14, 2.88, 1.06, 0.12],
+    [0.02, 0.06, 2.70, 0.96, 0.16],
+    [-0.04, 0.02, 2.50, 0.86, 0.20]
+  ];
+  for (const [ox, oy, rx, ry, al] of shLayers) {
+    g.fillStyle = 'rgba(0,0,0,' + al + ')';
+    g.beginPath(); g.ellipse(ox, oy, rx, ry, 0, 0, 6.3); g.fill();
+  }
 
   // ── Tyres: front axle x=+1.55 (0.305 wide), rear axle x=-1.95 (0.405 wide) ──
   const tyre = (cx, cy, len, wid, punct, rot) => {
@@ -114,6 +123,47 @@ function car(c) {
     }
   } else {
     rect(-2.4, -0.2, 0.5, 0.4, '#333');
+  }
+
+  // ── Gloss / specular (roughness-aware, tinted by HDRI sun) ──
+  {
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const env = (typeof HDRI !== 'undefined' && HDRI.sample) ? HDRI.sample() : null;
+    const [sr, sg, sb] = env ? env.sun : [255, 255, 255];
+    // Smooth paint ≈ low roughness → stronger, tighter highlight
+    const wet = (typeof R !== 'undefined' && R && R.wxIdx > 0) ? R.wxIdx : 0;
+    const rough = IS_NIGHT ? 0.7 : (wet ? 0.25 : 0.4); // 0 smooth … 1 rough
+    const peak = (0.22 * (1 - rough * 0.7)) * (IS_NIGHT ? 0.35 : 1);
+    const gloss = g.createLinearGradient(-2.2, -0.55, 1.8, 0.35);
+    gloss.addColorStop(0, 'rgba(' + sr + ',' + sg + ',' + sb + ',0)');
+    gloss.addColorStop(0.35, 'rgba(' + sr + ',' + sg + ',' + sb + ',' + peak + ')');
+    gloss.addColorStop(0.55, 'rgba(' + sr + ',' + sg + ',' + sb + ',' + (peak * 0.4) + ')');
+    gloss.addColorStop(1, 'rgba(' + sr + ',' + sg + ',' + sb + ',0)');
+    g.fillStyle = gloss;
+    g.beginPath();
+    g.moveTo(1.3, -0.22); g.lineTo(0.6, -0.32); g.lineTo(-0.4, -0.55); g.lineTo(-1.6, -0.42);
+    g.lineTo(-1.6, -0.18); g.lineTo(-0.4, -0.28); g.lineTo(0.6, -0.12); g.lineTo(1.3, -0.05);
+    g.closePath(); g.fill();
+    // Ambient sky reflection (broad, soft – high roughness lobe)
+    if (!IS_NIGHT && env) {
+      const [ar, ag, ab] = env.rgb;
+      g.fillStyle = 'rgba(' + ar + ',' + ag + ',' + ab + ',' + (0.04 + env.strength * 0.25) + ')';
+      g.beginPath();
+      g.ellipse(-0.4, -0.35, 1.4, 0.22, -0.2, 0, 6.3); g.fill();
+    }
+    // Nose tip specular (tight when smooth)
+    g.fillStyle = 'rgba(' + sr + ',' + sg + ',' + sb + ',' + (0.18 * (1 - rough * 0.5)) + ')';
+    g.beginPath(); g.ellipse(2.15, -0.04, 0.35 * (1 - rough * 0.2), 0.07, -0.15, 0, 6.3); g.fill();
+    if (dz[0] < 70) {
+      g.fillStyle = 'rgba(' + sr + ',' + sg + ',' + sb + ',0.12)';
+      g.fillRect(2.22, -0.92, 0.42, 0.05);
+    }
+    if (dz[1] < 75) {
+      g.fillStyle = 'rgba(' + sr + ',' + sg + ',' + sb + ',0.10)';
+      g.fillRect(-2.72, -0.48, 0.28, 0.04);
+    }
+    g.restore();
   }
 
   // ── Race number on the engine cover ──

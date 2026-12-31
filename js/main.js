@@ -9,7 +9,7 @@ let last = 0;
   requestAnimationFrame(loop);
   const dt = Math.min(.033, (t - last) / 1000 || 0);
   last = t;
-  if (R && (ov.style.display == 'none' || R.shown)) upd(dt);
+  if (R && (ov.style.display === 'none' || R.shown)) upd(dt);
   draw();
 })(0);
 

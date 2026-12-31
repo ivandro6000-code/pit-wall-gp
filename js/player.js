@@ -7,17 +7,17 @@ function aiPushedPlayer(m, c) {
   if (Math.abs(m.off || 0) > W / 2 - 6 && Math.abs(c.off || 0) < Math.abs(m.off || 0) && toward > 20) {
     c.pcd = R.t + 8;
     issueTimePen(c, 5, c.code + ' pushed a car off the track');
-    tlNote('Stewards: ' + c.code + ' pushed you wide – penalty');
+    fiaNote('FIA · Stewards: ' + c.code + ' pushed you wide – penalty', 'penalty');
   }
 }
 
 // ── Player driving physics ────────────────────────────────────
 function drive(dt) {
-  const m = R.me, k = keys, T = TYR[m.t], f = tfc(m.w, m.t), d = near(m);
+  let m = R.me, k = keys, T = TYR[m.t], f = tfc(m.w, m.t), d = near(m);
   const wx = R.weather;
   const sl = slip(m.t);
-  const tg = tyreGrip(m.tyreT, m.t);
-  const gripMul = wx.grip * (m.punc ? .65 : 1) * (1 - .45 * sl) * tg;
+  const tg = tyreGrip(m.tyreT, m.t, m);
+  const gripMul = wx.grip * (m.punc ? .65 : 1) * (1 - .45 * sl) * tg * Math.sqrt(massK(m));
 
   if (m.inPit) {
     // Garage: parked until the session release timer or driver input.
@@ -45,6 +45,13 @@ function drive(dt) {
         if (!tyresReady(m)) {
           // New tyres must be heated in the blankets before the car leaves the box
           if (!(m.rdyNoteT > R.t)) { tlNote('Tyres still in the blankets – ' + Math.round(m.tyreT) + '°C / ' + blanketTemp(m.t) + '°C'); m.rdyNoteT = R.t + 2.5; }
+        } else if (typeof pitExitBlocked === 'function' && pitExitBlocked(m)) {
+          if (!(m.exitBlockNoteT > R.t)) {
+            tlNote('Hold – car in the pit lane, wait to exit');
+            m.exitBlockNoteT = R.t + 2.5;
+          }
+          // auto-release retries shortly
+          if (m.autoGarageRelease) m.releaseAt = R.t + 0.7;
         } else {
           m.garage = false;
           m.autoGarageRelease = false;
@@ -87,6 +94,7 @@ function drive(dt) {
           // Normal stop: crew works – tyres + front wing
           m.punc = 0; m.t = m.nt;
           m.w = 0; m.tyreT = pitTyreTemp(m.t);   // fresh set straight out of the blankets: already preheated
+          m.grain = 0; m.blister = 0;
           tlNote('Fresh tyres from the blankets – preheated, ' + Math.round(m.tyreT) + '°C, ready to go');
           m.tw = [0, 0, 0, 0];
           if (m.dz) {
@@ -119,10 +127,12 @@ function drive(dt) {
 
     // Driving out of the bay onto the pit lane (FP / Quali)
     if (m.gU != null && m.gU < 1) {
-      m.gU = Math.min(1, m.gU + dt / GARAGE_EXIT_T);
+      const blocked = typeof pitExitBlocked === 'function' && pitExitBlocked(m);
+      const exitT = blocked ? GARAGE_EXIT_T * 1.85 : GARAGE_EXIT_T;
+      m.gU = Math.min(1, m.gU + dt / exitT);
       const p = garagePose(m.gF, m.gU);
       m.x = p[0]; m.y = p[1]; m.a = p[2];
-      m.v = 34 * GAME_SPEED_FACTOR;
+      m.v = (blocked ? 16 : 34) * GAME_SPEED_FACTOR;
       m.vx = Math.cos(m.a) * m.v; m.vy = Math.sin(m.a) * m.v;
       if (m.gU >= 1) { m.pitT = m.gF + GARAGE_FWD / Math.max(1, PLEN); m.gU = null; m.pitLat = WORK_LAT; }
       heatTyre(m, dt, m.v, 0, false, false, true);
@@ -131,7 +141,28 @@ function drive(dt) {
     }
 
     // Slow zone covers the full garage strip; only entry/exit allow higher speed
-    const speed = ((m.pitT < 0.14 || m.pitT > 0.88) ? 150 : 80) * GAME_SPEED_FACTOR;
+    let speed = PIT_SPEED;
+    // Yield to cars ahead in the pit lane (FP/Q traffic – no overlapping)
+    if (R.mode !== 'race' && typeof pitAheadGap === 'function') {
+      const gap = pitAheadGap(m);
+      if (gap < 0.045) {
+        const k = Math.max(0, gap / 0.045);
+        speed *= k * k * 0.85;
+        if (gap < 0.018) speed = Math.min(speed, 12 * GAME_SPEED_FACTOR);
+        if (!(m.pitYieldNoteT > R.t) && gap < 0.03) {
+          tlNote('Yielding in pit lane – car ahead');
+          m.pitYieldNoteT = R.t + 4;
+        }
+      } else if (gap < 0.08) {
+        speed *= 0.6 + 0.4 * ((gap - 0.045) / 0.035);
+      }
+    }
+    if (pitManual) { // throttle and brake are yours; the limiter caps the speed
+      const top = speed;
+      m.pitV = Math.max(0, Math.min(top, (m.pitV ?? m.v) + (keys.up ? 90 : keys.down ? -220 : -25) * dt));
+      speed = m.pitV;
+    }
+    speed = pitQueue(m, speed);
     m.pitT += dt * speed / PLEN;
     if (m.pitT >= 1) { exitPit(); return; }
     // Two lanes: drive through in the FAST lane, move over to the WORKING lane only to stop at your box
@@ -139,7 +170,8 @@ function drive(dt) {
     const boxAt = myBoxFrac();
     const wantWork = !m.pitDone && !m.servingDT && m.pitT >= boxAt - 120 / Math.max(1, PLEN);
     const latTarget = wantWork ? WORK_LAT : FAST_LAT;
-    m.pitLat += Math.max(-30 * dt, Math.min(30 * dt, latTarget - m.pitLat));
+    if (pitManual) m.pitLat = Math.max(Math.min(FAST_LAT, WORK_LAT), Math.min(Math.max(FAST_LAT, WORK_LAT), m.pitLat + ((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) * PS * 30 * dt));
+    else m.pitLat += Math.max(-30 * dt, Math.min(30 * dt, latTarget - m.pitLat));
     const p = pitLaneAt(m.pitT, m.pitLat);
     m.x = p[0]; m.y = p[1]; m.a = p[2];
     m.vx = Math.cos(m.a) * speed;
@@ -148,7 +180,7 @@ function drive(dt) {
 
     // Stop only at YOUR team's garage
     const boxT = myBoxFrac();
-    if (!m.pitStopped && !m.pitDone && !m.servingDT && m.pitT >= boxT && m.pitT < boxT + 0.05) {
+    if (!m.pitStopped && !m.pitDone && !m.servingDT && (!pitManual || Math.abs(m.pitLat - WORK_LAT) < 8) && m.pitT >= boxT && m.pitT < boxT + 0.05) {
       m.pitStopped = true;
       m.pitT = boxT;                                    // stop exactly on the box centre
       m.pitLat = WORK_LAT;
@@ -203,7 +235,7 @@ function drive(dt) {
 
   let lane = 0;
   const on = d < W / 2 + 4, ok = !m.fin;
-  const sf = on ? -1 : surfAt(m), surfK = sf === 1 ? .35 : 1;
+  const sf = on ? -1 : surfAt(m), surfK = 1; // run-off speed is capped in runoff.js
   m.surf = sf;
 
   const localY = inLocalYellow(m.pi);
@@ -220,6 +252,8 @@ function drive(dt) {
 
   // Pedals are progressive, not on/off switches: pressure builds while the key is held
   // and bleeds off when released (brake bites quickly, throttle tips in more gently).
+  const pilot = ok ? scPilot(m) : null;
+  if (pilot) { k = pilot; Object.assign(pilot, { x: m.x, y: m.y, v: m.v }); }
   m.brk = ok && k.down ? Math.min(1, (m.brk || 0) + dt / BRAKE.ramp) : Math.max(0, (m.brk || 0) - dt / BRAKE.release);
   m.thr = ok && k.up ? Math.min(1, (m.thr || 0) + dt / BRAKE.tipIn) : Math.max(0, (m.thr || 0) - dt / BRAKE.lift);
 
@@ -229,8 +263,8 @@ function drive(dt) {
   const hotU = m.tyreT > hiT ? Math.min(1, (m.tyreT - hiT) / 25) : 0;
   const zfx = zoneFX(m);
   const dirty = dirtyAir(m); // < 1 when following closely
-  const st = ok && !(m.spinT > 0)
-    ? ((k.right ? 1 : 0) - (k.left ? 1 : 0)) * steeringSensitivityMultiplier()
+  const st = pilot ? pilot.st : ok && !(m.spinT > 0)
+    ? ((k.right ? 1 : 0) - (k.left ? 1 : 0)) * Math.min(1, steeringSensitivityMultiplier())
     : 0;
   // Steering: slower when cold, front-wing damaged, or in dirty air
   // Milder speed falloff so the car still rotates at race pace
@@ -241,15 +275,17 @@ function drive(dt) {
   const lowSpeedSteer = lowSpeedSteerMultiplier(fw);
   const gripAcc = 1.22 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * lowSpeedSteer * latBase(fw) * T.g * gripMul * (1 - 0.20 * coldU - 0.10 * hotU) *
     (0.62 * zfx.frontGrip * dirty + 0.38 * zfx.rearGrip) * (on || sf === 2 ? 1 : 0.45) * (1 - STEER_BRAKE_GRIP_LOSS * m.brk);
-  const yawMax = gripAcc / Math.max(34 * GAME_SPEED_FACTOR, Math.abs(fw) * 0.95);
+  const boost = pilot ? 0 : Math.max(0, STEERING_SENSITIVITY / 100 - 1); // 0 at 100%, 2 at 300%
+  const yawMax = (1 + .3 * boost) * gripAcc / Math.max(34 * GAME_SPEED_FACTOR, Math.abs(fw) * 0.95);
   const yawK = (.82 + .12 * f) * gripMul * zfx.frontGrip * dirty;
   const gripLock = Math.atan(yawMax * WB_EFF / (Math.max(Math.abs(fw), 1) * Math.max(yawK, 0.05)));
   const lock = Math.min(STEER_LOCK_MAX * lowSpeedSteer, STEER_OVERLOCK * gripLock) * zfx.steerMul * (1 - 0.25 * coldU + 0.1 * hotU);
   // Keyboard → progressive "wheel" input (a real wheel is analogue): ramps in, self-centres a bit faster.
   const stTgt = Math.max(-1, Math.min(1, st));
-  const inRate = (Math.abs(stTgt) > Math.abs(m.stIn || 0) && stTgt * (m.stIn || 0) >= 0 ? STEER_INPUT_RAMP : STEER_INPUT_RELEASE) * dt;
+  const inRate = (Math.abs(stTgt) > Math.abs(m.stIn || 0) && stTgt * (m.stIn || 0) >= 0 ? (2.4 + 6 * Math.abs(m.stIn || 0)) * (1 + 1.5 * boost) : // gentle at first, so taps make small corrections
+    STEER_INPUT_RELEASE) * dt;
   m.stIn = (m.stIn || 0) + Math.max(-inRate, Math.min(inRate, stTgt - (m.stIn || 0)));
-  const tgtSteer = m.stIn * lock;
+  const tgtSteer = m.stIn * lock * (1 + .3 * boost);
   const sRate = (Math.abs(tgtSteer) > Math.abs(m.steer || 0) && tgtSteer * (m.steer || 0) >= 0 ? 2.6 : 4.2) * dt;
   m.steer = (m.steer || 0) + Math.max(-sRate, Math.min(sRate, tgtSteer - (m.steer || 0)));
   // Bias toward front grip so the car pushes (understeers) before the rear steps out
@@ -265,22 +301,61 @@ function drive(dt) {
          zfx.pull * dt * Math.min(1, Math.abs(fw) / (120 * GAME_SPEED_FACTOR)); // damaged sidepod pulls the car
 
   // Slicks in the rain: twitchy rear, oversteer, and a spin if you push it. Flat tyre: pulls to one side
+  // Rain drift: braking while turning on a wet track unloads the rear and the car can slide wide.
+  if (R.wxIdx > 0 && ok && m.v > 50 * GAME_SPEED_FACTOR && k.down && Math.abs(st) > 0.15) {
+    const wetFactor = R.wxIdx === 2 ? 1.35 : 0.9;
+    const slickPenalty = TYR[m.t].wet ? 0.35 : 1.15;
+    const brakeSteer = Math.min(1, Math.abs(st)) * Math.min(1, m.v / (180 * GAME_SPEED_FACTOR));
+    const driftKick = wetFactor * slickPenalty * brakeSteer * (0.55 + 0.45 * (1 - gripMul));
+    m.a += Math.sign(st || 1) * driftKick * 2.8 * dt;
+    // Bleed some speed as the rear steps out
+    m.vx *= Math.exp(-dt * 0.35 * driftKick * GAME_SPEED_FACTOR);
+    m.vy *= Math.exp(-dt * 0.35 * driftKick * GAME_SPEED_FACTOR);
+    if (!(m.rainDriftNoteT > R.t) && driftKick > 0.55) {
+      tlNote(R.wxIdx === 2 ? '💦 RAIN DRIFT – ease brake mid-corner' : '💧 Wet slide – trail brake gently');
+      m.rainDriftNoteT = R.t + 5;
+    }
+    // Chance of a full spin if over-committed on slicks in heavy rain
+    if (!TYR[m.t].wet && R.wxIdx === 2 && driftKick > 0.85 && Math.random() < 0.28 * dt) {
+      m.spinT = 0.9; m.spinDir = Math.sign(st || 1); m.spinRate = 5.5 + 1.5 * driftKick;
+      tlNote('💥 SPUN – braking + turning in the wet');
+    }
+  }
   if (m.spinT > 0) {
-    m.spinT -= dt; m.a += m.spinDir * 7 * dt;
-    m.vx *= Math.exp(-dt * 1.6 * GAME_SPEED_FACTOR); m.vy *= Math.exp(-dt * 1.6 * GAME_SPEED_FACTOR);
+    // Realistic spin: angular rate decays with remaining energy; counter-steer and
+    // lifting the throttle shorten the spin, while more throttle prolongs it.
+    // Velocity bleeds more slowly so the car continues to slide rather than stopping dead.
+    const spinSpd = Math.hypot(m.vx, m.vy);
+    const spinRate0 = m.spinRate != null ? m.spinRate : 5.5;
+    // Counter-steer against the spin direction reduces residual rotation
+    const counterSpin = st * m.spinDir < 0 ? Math.abs(st) : 0;
+    const thrKeep = Math.max(0, (m.thr || 0) - 0.15);          // power on keeps the rear loose
+    const decay = 1.15 + 2.4 * counterSpin + 0.55 * (1 - (m.thr || 0));
+    m.spinT = Math.max(0, m.spinT - dt * decay);
+    // Instantaneous rate falls as the timer drains and as speed drops
+    const rate = spinRate0 * Math.min(1, m.spinT / 0.85) * (0.45 + 0.55 * Math.min(1, spinSpd / (90 * GAME_SPEED_FACTOR)));
+    m.spinRate = rate;
+    m.a += m.spinDir * rate * (1 + 0.35 * thrKeep) * dt;
+    // Kinetic friction while spinning: slower bleed than the old hard stop
+    const bleed = 0.55 + 0.35 * counterSpin;                   // counter-steer scrubs more speed
+    m.vx *= Math.exp(-dt * bleed * GAME_SPEED_FACTOR);
+    m.vy *= Math.exp(-dt * bleed * GAME_SPEED_FACTOR);
+    if (m.spinT <= 0) { m.spinRate = 0; m.badSlipT = 0; }
   } else {
+    m.spinRate = 0;
     if (sl > 0 && ok && m.v > 60 * GAME_SPEED_FACTOR) {
       // Twitch scales with slip; inters (low slip) barely twitch, slicks spin easily
-      m.a += (Math.sin(R.t * 7.3) + Math.sin(R.t * 3.1 + 1)) * sl * .45 * (k.up ? 1 : .3) * dt * Math.min(1, fw / (120 * GAME_SPEED_FACTOR));
-      m.a += st * sl * .65 * dt * Math.min(1, fw / (220 * GAME_SPEED_FACTOR));
-      if (sl > 0.25 && Math.random() < sl * .22 * dt * (Math.abs(st) * fw / (250 * GAME_SPEED_FACTOR) + (k.up ? .2 : 0))) {
-        m.spinT = .9; m.spinDir = st || (Math.random() < .5 ? 1 : -1);
+      m.a += (Math.sin(R.t * 7.3) + Math.sin(R.t * 3.1 + 1)) * sl * .38 * (k.up ? 1 : .3) * dt * Math.min(1, fw / (120 * GAME_SPEED_FACTOR));
+      m.a += st * sl * .55 * dt * Math.min(1, fw / (220 * GAME_SPEED_FACTOR));
+      // Less random, needs clear over-commitment (steering + speed + throttle)
+      if (sl > 0.30 && Math.random() < sl * .12 * dt * (Math.abs(st) * fw / (280 * GAME_SPEED_FACTOR) + (k.up ? .15 : 0))) {
+        m.spinT = 0.95; m.spinDir = st || (Math.random() < .5 ? 1 : -1); m.spinRate = 5.2 + 2.0 * sl;
         tlNote(TYR[m.t].wet ? '💦 SLIDE – too much in the wet' : '💥 SPIN – slicks in the rain!');
       }
     }
-    // Overheated rears can snap if you ask for too much yaw
-    if (hotU > 0.4 && ok && Math.abs(st) && m.v > 120 * GAME_SPEED_FACTOR && Math.random() < hotU * 0.12 * dt * Math.abs(st)) {
-      m.spinT = 0.55; m.spinDir = st;
+    // Overheated rears can snap if you ask for too much yaw – slightly less trigger-happy
+    if (hotU > 0.45 && ok && Math.abs(st) > 0.35 && m.v > 130 * GAME_SPEED_FACTOR && Math.random() < hotU * 0.08 * dt * Math.abs(st)) {
+      m.spinT = 0.65; m.spinDir = st; m.spinRate = 4.0 + 2.5 * hotU;
       tlNote('🔥 SNAP OVERSTEER – tyres too hot');
     }
     if (m.punc && ok) m.a += m.pside * .35 * dt * Math.min(1, Math.abs(fw) / (100 * GAME_SPEED_FACTOR));
@@ -322,14 +397,31 @@ function drive(dt) {
     m.driftK = m.driftT > 0 ? 0.35 : Math.min(1, (m.driftK == null ? 1 : m.driftK) + dt * 2.5);   // grip multiplier while drifting
     if (m.spinT > 0 || !ok) kick = 0;
     m.a += kick * dt;
-    // 5) Slip angle (nose vs direction of travel): countered steering saves it, ignoring it spins the car
+    // 5) Slip angle (nose vs direction of travel): countered steering saves it, ignoring it spins the car.
+    // Threshold is progressive: mild slides are recoverable; only sustained high slip without
+    // correction tips into a full spin. Counter-steer and reduced throttle clear the timer faster.
     const slipA = Math.atan2(lat, Math.max(30, spd));
     m.slipA = slipA;
-    const counter = st * Math.sign(slipA) > 0;
-    if (spd > 110 * GAME_SPEED_FACTOR && Math.abs(slipA) > 0.7 && !(m.spinT > 0) && ok) {
-      m.badSlipT = (m.badSlipT || 0) + dt * (counter ? -2 : 1);
-      if (m.badSlipT > 0.18) { m.spinT = 1.0; m.spinDir = -Math.sign(slipA); m.badSlipT = 0; tlNote('🌀 SPIN – lost the rear'); }
-    } else m.badSlipT = Math.max(0, (m.badSlipT || 0) - dt);
+    const absSlip = Math.abs(slipA);
+    const counter = st * Math.sign(slipA) > 0 ? Math.abs(st) : 0;
+    const excess = Math.max(0, absSlip - 0.42);                 // start noticing past ~24°
+    if (spd > 95 * GAME_SPEED_FACTOR && excess > 0 && !(m.spinT > 0) && ok) {
+      // Build-up scales with how far past the limit we are; counter-steer bleeds it off quickly
+      const build = excess * (1.1 + 0.9 * (m.thr || 0)) * (1 - 0.75 * counter);
+      m.badSlipT = (m.badSlipT || 0) + dt * (counter > 0.2 ? -2.8 * counter : build);
+      if (m.badSlipT < 0) m.badSlipT = 0;
+      // Need sustained excess (~0.32 s at moderate slide, less at extreme) before full spin
+      const spinNeed = Math.max(0.22, 0.42 - 0.25 * excess);
+      if (m.badSlipT > spinNeed) {
+        m.spinT = 0.75 + Math.min(0.55, excess * 0.7);
+        m.spinDir = -Math.sign(slipA);
+        m.spinRate = 4.2 + Math.min(4.5, excess * 6);
+        m.badSlipT = 0;
+        tlNote('🌀 SPIN – lost the rear');
+      }
+    } else {
+      m.badSlipT = Math.max(0, (m.badSlipT || 0) - dt * 1.6);
+    }
   }
 
   let ersBoost = 1;
@@ -353,15 +445,16 @@ function drive(dt) {
   const engineModePower = ENGINE_MODE_POWER[ENGINE_MODE] || 1;
   // Base power (no ERS) is used for drag so deploying ERS actually raises top speed
   const basePower = 310 * GAME_SPEED_FACTOR * T.p * (.72 + .28 * f) * (1 - .004 * m.dmg) * driveGrip * zfx.driveMul * surfK * (m.punc ? 0.55 : 1);
-  const power = basePower * ersBoost * engineModePower * gearPower;
-  if (ok) fw += power * m.thr * (1 - m.brk) * dt;
+  const power = basePower * ersBoost * engineModePower * gearPower * (fuelOf(m) > 0 ? 1 : .4);
+  const mk = massK(m); // heavier car: slower to gain and lose speed
+  if (ok) fw += power * m.thr * (1 - m.brk) * dt * mk;
   // Aero drag ~ v². Tuned so full-throttle + DRS asymptotes near this track's real F1 top speed.
   // Without DRS you sit a bit lower; dirty air / wing damage add drag. No hard speed ceiling.
   // dragK uses basePower so ERS is a real push at high speed instead of cancelling itself.
   const vRef = Math.max(80, VT * zfx.topMul * (0.94 + 0.06 * dirty) * (0.97 + 0.03 * tg));
   const dragK = (basePower * 0.92) / (vRef * vRef) * zfx.dragMul * (m.drs ? 0.78 : 1.0);
   const aeroDrag = fw * Math.abs(fw) * dragK;
-  fw -= aeroDrag * dt * (1 - 0.7 * (m.brk || 0));   // on the brakes, the brakes dominate
+  fw -= aeroDrag * mk * dt * (1 - 0.7 * (m.brk || 0));   // on the brakes, the brakes dominate
   if (m.brk > 0 && fw > 0) {
     // Braking force = tyre grip + aero downforce. Downforce grows with v², so a car at
     // 300 km/h brakes far harder than one at 60 km/h, which needs a real distance to stop.
@@ -371,6 +464,7 @@ function drive(dt) {
     dec *= Math.min(1.1, T.g * gripMul * (.6 + .4 * f));          // wet / cold / worn tyres brake worse
     dec *= (on || sf === 2) ? 1 : .5;                              // off the tarmac = less bite
     dec *= 1 - BRAKE.turn * Math.abs(st);                          // friction circle: braking while turning
+    dec *= BRAKE_SCALE * Math.sqrt(mk);                                             // player setting
     dec *= 1 - .003 * Math.min(60, m.dmg || 0);                    // damage hurts brakes a little
     fw = Math.max(0, fw - dec * m.brk * dt);
   }
@@ -380,8 +474,13 @@ function drive(dt) {
     if (fw > cap) fw = Math.max(cap, fw - 1200 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * dt);
     if (!m.bypNote && ok) { m.bypNote = true; tlNote('🛣️ BYPASS ROAD – speed limited, rejoin safely'); }
   } else m.bypNote = false;
-  if (!on && !m.onByp) fw -= fw * [1.3, 2.6, .35][sf] * dt;
-  if (sf === 1 && fw > 110 * GAME_SPEED_FACTOR) fw = Math.max(110 * GAME_SPEED_FACTOR, fw - 900 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * dt);   // gravel / sand: you crawl
+  if (!on && !m.onByp) fw -= fw * [.2, 0, 0][sf] * dt;
+
+  // Past the kerb every surface costs speed. Gravel is handled above; limits here are in km/h.
+  if (!on && !m.onByp) {
+    const cap = (sf ? 200 : IS_STREET ? 130 : 200) / SPEED_KMH_PER_UNIT;
+    if (fw > cap) fw = Math.max(cap, Math.min(fw, m.v) - (!sf && IS_STREET ? 420 : 40) * GAME_SPEED_FACTOR * dt / SPEED_KMH_PER_UNIT);
+  }
 
   // Flag / SC / local yellow speed limits
   if (R.flag === 4) {
@@ -402,24 +501,37 @@ function drive(dt) {
     if (fw > 200 * GAME_SPEED_FACTOR) fw = Math.max(200 * GAME_SPEED_FACTOR, fw - 700 * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * dt);
   }
   // Lateral grip ceiling – front-biased so the car understeers before oversteering
-  const latGrip = GAME_SPEED_FACTOR * (m.driftK == null ? 1 : m.driftK) * (on || sf === 2 ? 9.0 : 4.0) * (.55 + .45 * f) * T.g * gripMul *
+  const latGrip = (1 + .3 * boost) * GAME_SPEED_FACTOR * (m.driftK == null ? 1 : m.driftK) * (on || sf === 2 ? 9.0 : 4.0) * (.55 + .45 * f) * T.g * gripMul *
     (1 - 0.20 * coldU - 0.08 * hotU) * (0.62 * zfx.frontGrip * dirty + 0.38 * zfx.rearGrip);
-  // Cornering grip: trail-braking allowed; heavy combined load still scrubs
+  // Cornering grip: trail-braking allowed; heavy combined load still scrubs.
+  // When the demand exceeds available grip the tyres switch to kinetic friction (~70–80 % of peak),
+  // so the car slides progressively instead of snapping back to the grip limit.
   {
     const aero = Math.abs(fw);
     let aMax = latBase(aero) * GAME_SPEED_FACTOR * GAME_SPEED_FACTOR * T.g * gripMul * (1 - 0.20 * coldU - 0.10 * hotU) *
       (0.62 * zfx.frontGrip * dirty + 0.38 * zfx.rearGrip) * (on || sf === 2 ? 1 : 0.45) * (m.driftK == null ? 1 : m.driftK) * (m.looseT > 0 ? 0.80 : 1);
-    aMax *= LAT_GRIP_MARGIN;                           // the yaw limit (yawMax) asks for ≈1.22× base grip: keep the slide threshold above it
+    aMax *= LAT_GRIP_MARGIN * (1 + .45 * boost);                           // the yaw limit (yawMax) asks for ≈1.22× base grip: keep the slide threshold above it
     if (aero > 80) aMax *= 1 - STEER_BRAKE_GRIP_LOSS * m.brk;   // same loss as in yawMax → trail-braking stays gripped
     if (ok && k.up && aero < 150) aMax *= 0.93;       // milder power-on oversteer
-    const want = Math.abs(lat) * (1 - Math.exp(-dt * latGrip));
-    const cut = Math.min(want, aMax * dt);
-    lat -= Math.sign(lat) * cut;
+    const absLat = Math.abs(lat);
+    const demand = absLat * latGrip;                    // how hard the tyres would pull if fully gripped
+    const peak = aMax;
+    // Kinetic friction once sliding: lower restoring force so the car keeps sliding
+    const kinetic = peak * (0.72 + 0.08 * Math.min(1, gripMul));
+    const sliding = absLat > 22 * GAME_SPEED_FACTOR && demand > peak;
+    const limit = sliding ? kinetic : peak;
+    const want = absLat * (1 - Math.exp(-dt * (sliding ? latGrip * 0.55 : latGrip)));
+    const cut = Math.min(want, limit * dt);
+    lat -= Math.sign(lat || 1) * cut;
     m.slide = Math.abs(lat);
-    if (want > aMax * dt && Math.abs(lat) > 38 * GAME_SPEED_FACTOR) fw -= fw * 0.40 * dt;
+    // Speed scrub while sliding (friction circle): stronger when deeply over the limit
+    if (sliding) {
+      const over = Math.min(1.5, (demand - peak) / Math.max(peak, 1));
+      fw -= fw * (0.18 + 0.28 * over) * dt;
+    }
   }
-  // Soft clamp
-  const maxLat = 170 * GAME_SPEED_FACTOR * T.g * gripMul * (1 - 0.25 * coldU);
+  // Soft clamp – still allow meaningful slides before hard cap
+  const maxLat = 195 * GAME_SPEED_FACTOR * T.g * gripMul * (1 - 0.22 * coldU);
   if (Math.abs(lat) > maxLat) lat *= maxLat / Math.abs(lat);
 
   const w0 = m.w;
@@ -435,6 +547,16 @@ function drive(dt) {
   }
   if (m.punc) { m.w = Math.min(100, m.w + 5 * dt); m.dmg = Math.min(99, m.dmg + .3 * dt); }
   else if (ok && !m.fin && Math.random() < (m.w > 88 ? .015 * (m.w - 88) / 12 : 0) * dt) punct(m);
+  // Engine mode reliability: Push mode stresses the power unit; rare minor damage accumulates
+  if (ok && R.mode === 'race' && ENGINE_MODE === 2 && !m.inPit && !m.garage && m.thr > 0.6) {
+    if (Math.random() < 0.0009 * dt) {
+      m.dmg = Math.min(99, (m.dmg || 0) + 0.8 + Math.random() * 1.5);
+      if (!(m.engWearNote > R.t)) {
+        tlNote('⚠️ ENGINE – Push mode stressing the PU');
+        m.engWearNote = R.t + 25;
+      }
+    }
+  }
   { // Weave detector: how hard and how fast the wheel is being swung left-right (not steady cornering)
     const sr = Math.abs((m.stIn || 0) - (m.stInPrev || 0)) / Math.max(dt, 1e-3);
     m.stInPrev = m.stIn || 0;
@@ -446,6 +568,7 @@ function drive(dt) {
   m.vy = fw * fy + lat * fx;
   m.x += m.vx * dt;
   m.y += m.vy * dt;
+  if (pilot) scMove(m, pilot, dt);
   { // Tyre traces: slides, spins, heavy braking, and dirt tracks when off the tarmac
     const lock = m.brk > .6 && fw > 230 * GAME_SPEED_FACTOR && on, slide = Math.abs(lat) > 30 * GAME_SPEED_FACTOR, spin = m.spinT > 0 || (sl > 0 && Math.abs(lat) > 40 * GAME_SPEED_FACTOR);
     const dirt = !on && sf !== 2 && fw > 30 * GAME_SPEED_FACTOR;
@@ -483,7 +606,9 @@ function drive(dt) {
         const soft = TYRE_S[j] && TYRE_S[j] === sgn;
         if (soft) { m.vx += nx * vo * .9; m.vy += ny * vo * .9; }
         const hit = (vo * .08 + (vo > 120 ? 8 : 0)) * (soft ? .35 : 1);
-        m.dmg = Math.min(100, m.dmg + hit);
+        if (vo > 30) addDent(m.x + nx * CAR_HW, m.y + ny * CAR_HW, Math.atan2(ty[j], tx[j]), vo, typeof barrierTypeAt === 'function' ? barrierTypeAt(j, sgn) : (soft ? 2 : 0));
+        m.dmg = Math.min(100, m.dmg + hit * [.6, 1, 1.1][Math.min(2, AI_DIFF)]);
+        if (vo > (soft ? 330 : 250) + (AI_DIFF === 0 ? 100 : 0)) m.dmg = Math.max(m.dmg, 90); // huge crash: out
         dmgZone(m, nx * Math.cos(m.a) + ny * Math.sin(m.a), -nx * Math.sin(m.a) + ny * Math.cos(m.a), hit * 2.2);
         if (soft && vo > 15) { tyreImpact(m.x, m.y, nx, ny, vo); if (vo > 25) Audio.sfx('tyre'); }
         else if (vo > 35) Audio.sfx('collision');
@@ -520,16 +645,12 @@ function drive(dt) {
       const nx = dx / e, ny = dy / e;
       // Strong separation so cars don't stay stacked on top of each other
       const push = (rad - e) * 1.05;
-      m.x += nx * push;
-      m.y += ny * push;
-      c.x -= nx * push * 0.95;
-      c.y -= ny * push * 0.95;
-      // Also nudge the AI's track offset so the next frame doesn't put it back on top
-      if (c.off != null) {
-        const side = (m.off != null && m.off > (c.off || 0)) ? -1 : 1;
-        c.off = Math.max(-W / 2 - 4, Math.min(W / 2 + 4, (c.off || 0) + side * push * 0.35));
-      }
-
+      m.x += nx * push * 0.45;
+      m.y += ny * push * 0.45;
+      const ti = ((Math.round(c.D / step) % N) + N) % N;
+      const along = -(nx * tx[ti] + ny * ty[ti]), across = nx * ty[ti] - ny * tx[ti];
+      c.D += along * push * 0.6;
+      c.off = Math.max(-W / 2 - 14, Math.min(W / 2 + 14, (c.off || 0) + across * push * 0.6));
       // Closing speed along the contact normal (positive = moving into each other)
       const cvx = m.vx - (Math.cos(c.a) * c.v);
       const cvy = m.vy - (Math.sin(c.a) * c.v);
@@ -546,15 +667,16 @@ function drive(dt) {
       if (closing > 12 && firstHit) {
         const strength = Math.min(1.4, closing / 180);
         // Bounce both along the normal
-        m.vx += nx * closing * 0.45;
-        m.vy += ny * closing * 0.45;
+        m.vx += nx * closing * 0.22;
+        c.kd = along * closing * 0.6; c.kl = across * Math.max(closing, 60) * 0.9;
+        m.vy += ny * closing * 0.22;
         c.v = Math.max(20, c.v - closing * 0.35);
         {   // a hit on the rear / corner turns the car; a big one from behind spins it
           const fa = -(dx * Math.cos(m.a) + dy * Math.sin(m.a)) / e, fl = -(-dx * Math.sin(m.a) + dy * Math.cos(m.a)) / e;
           const rear = fa < -0.25, sgn = -Math.sign(fl || 1);
           if (closing > 60 && !(m.spinT > 0)) {
             m.a += sgn * Math.min(0.5, closing * 0.003) * (rear ? 1.6 : 0.5);
-            if (rear && closing > 120 && Math.random() < Math.min(0.85, (closing - 100) / 160)) { m.spinT = 0.9; m.spinDir = sgn; tlNote('🌀 SPUN – hit from behind'); }
+            if (rear && closing > 120 && Math.random() < Math.min(0.85, (closing - 100) / 160)) { m.spinT = 0.95; m.spinDir = sgn; m.spinRate = 4.8 + Math.min(3.5, (closing - 100) / 50); tlNote('🌀 SPUN – hit from behind'); }
           }
           if (m.D - c.D < -15 && closing > 110 && !(c.spin > 0) && Math.random() < 0.5) { c.spin = 1.1; c.sa = 0; }   // you rear-ended the AI
         }
@@ -578,39 +700,14 @@ function drive(dt) {
         }
 
         // Only a truly violent hit can retire a car (rare) – DNF only with 85%+ damage
-        if (closing > 200 && hitDmg > 22 && !c.dnf && Math.random() < 0.12) {
+        if (closing > 220) m.dmg = Math.max(m.dmg, 90);
+        if (closing > 220 && !c.dnf) {
           c.dmg = Math.max(c.dmg || 0, 85 + Math.random() * 15);
           retireCar(c, Math.abs(c.off || 0) > W / 2 + 8 ? 'barrier' : 'track');
           tlNote('💥 ' + c.code + ' out – heavy impact');
         }
 
-        // Stewards: who caused it?
-        // along = player.D - AI.D  → positive = player ahead, AI hitting from behind
-        //                          → negative = player behind (dive / rear-end into AI)
-        if (R.go && R.flag !== 4 && closing > 100) {
-          const along = m.D - c.D;
-          const jn = m.pi, sd = (c.off - m.off) >= 0 ? 1 : -1;
-          const vl = (m.vx * -ty[jn] + m.vy * tx[jn]) * sd;
-          // Player forces AI off → player fault
-          if (R.t > (m.pcd || 0) && Math.abs(along) < 40 && closing > 135 && vl > 75 && Math.abs(c.off) > W / 2 + 2) {   // racing incidents / light touches are not penalised
-            m.pcd = R.t + 6;
-            if (Math.abs(c.off) > W / 2 + 14 && closing > 190) issueSG(m, 'forced a car off the track');
-            else issueTimePen(m, 5, 'forced a car wide');
-          }
-          // AI rear-ends / piles into the player from behind → AI at fault (not you)
-          else if (R.t > (c.pcd || 0) && along > 18 && closing > 85) {
-            c.pcd = R.t + 8;
-            if (closing > 140) issueSG(c, c.code + ' caused a collision');
-            else issueTimePen(c, 10, c.code + ' caused a collision');
-            tlNote('Stewards: ' + c.code + ' at fault – you were hit from behind');
-          }
-          // Player clearly dives in from behind into AI → player fault
-          else if (R.t > (m.pcd || 0) && along < -30 && closing > 150) {
-            m.pcd = R.t + 6;
-            if (closing > 220) issueSG(m, 'causing a collision');
-            else issueTimePen(m, 5, 'causing a collision');
-          }
-        }
+        if (R.go && R.flag !== 4 && closing > 100) stewardCall(m, c, closing);
         c.hitT = R.t;
       } else if (sideRub > 40 && firstHit) {
         // Side-by-side rub – almost no damage, just a shove
@@ -684,18 +781,36 @@ function drive(dt) {
   m.v = Math.hypot(m.vx, m.vy);
   if (TRANSMISSION_MODE === 'auto') m.gear = gearForSpeed(m.v);
 
-  // Track limits: all four wheels over the white line
+  // Track limits: judged when the car rejoins, and only punished if the trip off track gained something
   const racing = !R.sc && !R.scPhase && R.flag !== 1 && R.flag !== 4;
   const out = Math.abs(m.off) > W / 2 + 14 && !m.onByp;
-  if (!out) m.tlOut = false;
-  else if (!racing || R.pitReq || m.fin || m.dnf) m.tlOut = true;
-  else if (!m.tlOut && m.v > 60 * GAME_SPEED_FACTOR) {
-    m.tlOut = true; m.tl++; m.lapBad = true;
-    if (m.tl <= 2) tlNote('TRACK LIMITS – warning ' + m.tl + '/3 · lap time deleted');
-    else if (m.tl == 3) tlNote('⚑ BLACK & WHITE FLAG – next breach = +5s');
-    else if (R.t > (m.pcd || 0)) {
+  let gained = false;
+  if (out) {
+    if (!m.tlOut) { m.tlOut = true; m.tlRef = m.v > 60 * GAME_SPEED_FACTOR ? { D: m.D, i, v: m.v, x: m.x, y: m.y, path: 0, off: m.off } : null; }
+    const e = m.tlRef;
+    if (e) { e.path += Math.hypot(m.x - e.x, m.y - e.y); e.x = m.x; e.y = m.y; }
+    if (!racing || R.pitReq || m.fin || m.dnf) m.tlRef = null;
+  } else if (m.tlOut) {
+    m.tlOut = false;
+    const e = m.tlRef; m.tlRef = null;
+    if (e && racing && e.path > 15) { // ignore one-frame flickers
+      const turn = Math.atan2(tx[e.i] * ty[i] - ty[e.i] * tx[i], tx[e.i] * tx[i] + ty[e.i] * ty[i]);
+      const shortcut = m.D - e.D > (e.path + Math.hypot(m.x - e.x, m.y - e.y)) * 1.03 + 4;
+      const ranWide = Math.abs(turn) > .25 && turn * e.off < 0 && m.v >= e.v * .97; // outside of a corner, no speed lost
+      gained = shortcut || ranWide;
+    }
+  }
+  if (gained) {
+    m.tl++; m.lapBad = true;
+    // FP / Quali: only delete the lap – no time penalties or drive-throughs
+    if (R.mode !== 'race') {
+      fiaNote('FIA · TRACK LIMITS – warning · lap time deleted', 'warn');
+    } else if (m.tl <= 2) {
+      fiaNote('FIA · TRACK LIMITS – warning ' + m.tl + '/3 · lap time deleted', 'warn');
+    } else if (m.tl == 3) {
+      fiaNote('FIA · BLACK & WHITE FLAG – next breach = +5s', 'warn');
+    } else if (R.t > (m.pcd || 0)) {
       m.pcd = R.t + 4;
-      // Repeat track limits: +5s, then +10s, then drive-through
       if (m.tl === 4) issueTimePen(m, 5, 'track limits');
       else if (m.tl === 5) issueTimePen(m, 10, 'track limits');
       else issueDT(m, 'repeated track limits');
@@ -732,7 +847,7 @@ function drive(dt) {
       }
       // Unserved pit penalties → time added after deadline
       const pending = (m.dtPen || 0) + (m.sgPen || 0);
-      if (pending > 0 && m.dtBy > 0 && lp >= m.dtBy) {
+      if (pending > 0 && m.dtBy > 0 && lp >= m.dtBy && !m.inPit) { // not while you are in the pits serving it
         m.pen = (m.pen || 0) + 20 * pending;
         tlNote('+' + (20 * pending) + 's – pit penalty not served in time');
         m.dtPen = 0; m.sgPen = 0; m.dtBy = 0; m.servingSG = false; m.servingDT = false;

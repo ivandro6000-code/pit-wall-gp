@@ -3,18 +3,32 @@
 // Everything sits OUTSIDE the drawn barrier (W/2+103). Placement only uses ground that is
 // clear of every other part of the circuit and of the pit lane / garages.
 let CROWD = [], CACHED = [], CFRAME = 0;
+let CROWD_THEME = null; // 'orange' = Zandvoort Orange Army
 const CACHE_MAX = 32, TAU = Math.PI * 2;
+const DUTCH_ORANGE_SHADES = ['#ff6600', '#ff7a1a', '#e85d00', '#ff8c2a', '#f05a00', '#ff5500'];
 const HAIR = ['#2a1d14', '#4a3322', '#8a6a3a', '#c9a65a', '#1c1c1c', '#b8b8b8'];
 const HEADCOL = HAIR.concat(TM.map(t => t[1]));   // hair tones, then team caps
 const lumOf = h => { const n = parseInt(h.slice(1), 16); return (.299 * (n >> 16) + .587 * ((n >> 8) & 255) + .114 * (n & 255)) / 255; };
 
-function buildCrowd() {
+function buildCrowd(ci) {
   for (const Z of CROWD) if (Z.cache) { Z.cache.width = Z.cache.height = 0; Z.cache = null; }
   CROWD = []; CACHED = [];
   let sd0 = (Math.round(L) * 7919 + N * 31) >>> 0;
   const rnd = () => { sd0 = (sd0 + 0x6D2B79F5) >>> 0; let t = sd0; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const B = W / 2 + Math.max(52, WALL_OUT), FR = B + 5, S0 = B + 11, NT = TM.length, SD = [1, -1];
   const wrap = i => ((i % N) + N) % N, SUB = 4;
+  // Circuit atmosphere from real race weekends
+  // Zandvoort = Orange Army; Monza = red tifosi; Austria = RB navy/red; Silverstone = mixed British
+  const cid = ci | 0;
+  CROWD_THEME = cid === 14 ? 'orange'
+    : cid === 15 ? 'tifosi'
+    : cid === 10 ? 'austria'
+    : cid === 11 ? 'britain'
+    : cid === 20 ? 'brazil'
+    : null;
+  const ORANGE_ARMY = CROWD_THEME === 'orange';
+  // Dutch orange shades for shirts / flags (not a team colour – national identity)
+  const DUTCH_ORANGE = DUTCH_ORANGE_SHADES;
 
   // point at fractional sample index fi, offset o on side s → [x, y, tangentX, tangentY]
   const offPt = (fi, o, s) => {
@@ -63,7 +77,23 @@ function buildCrowd() {
     return out;
   };
   let lastTm = -1;
-  const pickTm = () => { let t; do { t = rnd() * NT | 0; } while (t === lastTm); lastTm = t; return t; };
+  // Zandvoort Orange Army: mostly Dutch orange (mapped via McLaren index for banners),
+  // strong Red Bull presence for Max, light mix of others.
+  const pickTm = () => {
+    let t;
+    if (ORANGE_ARMY) {
+      const r = rnd();
+      if (r < 0.55) t = 3;          // McLaren slot → will be recolored Dutch orange
+      else if (r < 0.78) t = 0;     // Red Bull (Max)
+      else if (r < 0.88) t = 2;     // Mercedes
+      else t = (rnd() * NT | 0);
+      if (t === lastTm && rnd() < 0.7) t = (t + 1 + (rnd() * (NT - 1) | 0)) % NT;
+    } else {
+      do { t = rnd() * NT | 0; } while (t === lastTm);
+    }
+    lastTm = t;
+    return t;
+  };
 
   // build one zone: a grandstand (depth>0) or a cluster of standing fans (depth=0) between samples a..b
   function zone(si, a, b, depth, main) {
@@ -170,7 +200,8 @@ function buildCrowd() {
     for (const r of runsOf(i => dep[si][i] >= 40 && !used[si][i])) {
       let c = r.a + 1 + (rnd() * 2 | 0); const end = r.a + r.n - 1;
       while (c + 10 <= end) {
-        if (rnd() < .42) { c += 8 + (rnd() * 8 | 0); continue; }
+        // Orange Army: denser stands so the dunes are packed with orange
+        if (rnd() < (ORANGE_ARMY ? .18 : .32)) { c += 8 + (rnd() * 8 | 0); continue; }
         let len = 14 + (rnd() * 16 | 0); if (c + len > end) len = end - c; if (len < 10) break;
         let m = 255; for (let k = c; k <= c + len; k++) m = Math.min(m, dep[si][wrap(k)]);
         zone(si, c, c + len, m, false);
@@ -199,7 +230,14 @@ function drawBanner(b, t) {
     bx.push(P[q + 2] + P[q + 4] * w2 * amp * 1.5); by.push(P[q + 3] + P[q + 5] * w2 * amp * 1.5);
     sh.push(w1);
   }
-  const col = TM[b.tm][1], lerp = (k, f) => [ax[k] + (bx[k] - ax[k]) * f, ay[k] + (by[k] - ay[k]) * f];
+  let col = TM[b.tm][1];
+  if (CROWD_THEME === 'orange' && b.tm !== 0) col = DUTCH_ORANGE_SHADES[b.tm % DUTCH_ORANGE_SHADES.length];
+  if (CROWD_THEME === 'orange' && b.tm === 3) col = '#ff6600';
+  if (CROWD_THEME === 'tifosi') col = ['#e10600', '#c40500', '#ff1a1a', '#ffffff', '#e10600'][b.tm % 5];
+  if (CROWD_THEME === 'austria') col = ['#00205b', '#e10600', '#ffffff', '#00205b'][b.tm % 4];
+  if (CROWD_THEME === 'brazil') col = ['#009c3b', '#ffdf00', '#002776', '#009c3b'][b.tm % 4];
+  if (CROWD_THEME === 'britain') col = ['#012169', '#c8102e', '#ffffff', '#012169'][b.tm % 4];
+  const lerp = (k, f) => [ax[k] + (bx[k] - ax[k]) * f, ay[k] + (by[k] - ay[k]) * f];
   const strip = (f0, f1) => {
     g.beginPath();
     for (let k = 0; k <= M; k++) { const p = lerp(k, f0); k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); }
@@ -244,10 +282,25 @@ function paintStatic(c, S) {
     c.strokeStyle = '#1a1a22'; c.lineDashOffset = -36; c.stroke(st.board);
     c.setLineDash([]); c.lineDashOffset = 0;
   }
-  c.lineWidth = .7; c.strokeStyle = 'rgba(0,0,0,.4)';   // shirts (team colours)
+  c.lineWidth = .7; c.strokeStyle = 'rgba(0,0,0,.4)';   // shirts (team colours / Orange Army)
   for (let tm = 0; tm < TM.length; tm++) {
     const A = S.bodies[tm]; if (!A.length) continue;
-    c.fillStyle = TM[tm][1]; c.beginPath();
+    // Zandvoort: sea of Dutch orange – McLaren slot + most other sections recolored
+    let fill = TM[tm][1];
+    if (CROWD_THEME === 'orange') {
+      if (tm === 3 || tm === 0) fill = DUTCH_ORANGE_SHADES[tm === 0 ? 2 : 0];
+      if (tm === 3) fill = DUTCH_ORANGE_SHADES[0];
+      if (tm !== 0 && tm !== 2) fill = DUTCH_ORANGE_SHADES[tm % DUTCH_ORANGE_SHADES.length];
+    } else if (CROWD_THEME === 'tifosi') {
+      fill = ['#e10600', '#c40500', '#ff1a1a', '#f5f5f5'][tm % 4];
+    } else if (CROWD_THEME === 'austria') {
+      fill = ['#00205b', '#e10600', '#f5f5f5', '#00205b'][tm % 4];
+    } else if (CROWD_THEME === 'brazil') {
+      fill = ['#009c3b', '#ffdf00', '#002776', '#009c3b'][tm % 4];
+    } else if (CROWD_THEME === 'britain') {
+      fill = ['#012169', '#c8102e', '#ffffff', '#4a4a4a'][tm % 4];
+    }
+    c.fillStyle = fill; c.beginPath();
     for (let q = 0; q < A.length; q += 5) { c.moveTo(A[q] + A[q + 3] * 5.2, A[q + 1] + A[q + 4] * 5.2); c.ellipse(A[q], A[q + 1], 5.2, 3.5, A[q + 2], 0, TAU); }
     c.fill(); c.stroke();
   }
@@ -299,9 +352,11 @@ function drawCrowd(w, h, z) {
         const A = S.heads[k];
         for (let q = 0; q < A.length; q += 2) {
           // only some fans put umbrellas up
-          if (((A[q] * 13 + A[q + 1] * 7) | 0) % 5 !== 0) continue;
+          if (((A[q] * 13 + A[q + 1] * 7) | 0) % 2 !== 0) continue;
           const ux = A[q], uy = A[q + 1] - 6;
-          const ucols = ['#c0392b', '#2980b9', '#27ae60', '#8e44ad', '#f39c12', '#2c3e50'];
+          const ucols = CROWD_THEME === 'orange'
+            ? DUTCH_ORANGE_SHADES
+            : ['#c0392b', '#2980b9', '#27ae60', '#8e44ad', '#f39c12', '#2c3e50'];
           g.fillStyle = ucols[((A[q] + A[q + 1]) | 0) % ucols.length];
           g.beginPath();
           g.moveTo(ux - 7, uy);
@@ -333,7 +388,10 @@ function drawCrowd(w, h, z) {
         g.closePath();
       }
       g.lineWidth = 1.1; g.strokeStyle = '#e6e6ea'; g.stroke(pole);
-      g.fillStyle = TM[tm][1]; g.fill();
+      let fcol = TM[tm][1];
+      if (CROWD_THEME === 'orange' && tm !== 0) fcol = DUTCH_ORANGE_SHADES[tm % DUTCH_ORANGE_SHADES.length];
+      if (CROWD_THEME === 'orange' && tm === 3) fcol = '#ff6600';
+      g.fillStyle = fcol; g.fill();
       g.lineWidth = .8; g.strokeStyle = 'rgba(0,0,0,.45)'; g.stroke();
     }
     for (const b of S.banners) drawBanner(b, t);

@@ -6,7 +6,8 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<title>Pit Wall GP – 2025</title>
+<title>Pit Wall GP – 2026</title>
+<link rel="icon" type="image/svg+xml" href="logo.svg">
 <link rel="stylesheet" href="css/style.css?v=20261208-2">
 </head>
 <body>
@@ -28,12 +29,23 @@
       <span id="settingsDifficultyLabel"></span>
       <select id="settingsDifficulty"></select>
     </label>
+    <label class="setting-row" for="runoffSponsor"><span>Run-off sponsors, comma separated (empty for none)</span><input type="text" id="runoffSponsor" maxlength="120"></label>
+    <label class="setting-row" for="runoffColor"><span>Colour for your own sponsors</span><input type="color" id="runoffColor"></label>
+    <label class="setting-row" for="pitDrive"><span>Drive the car yourself in the pits</span><input type="checkbox" id="pitDrive"></label>
     <label class="setting-row" for="automaticThrottle">
       <span>
         <span id="automaticThrottleLabel"></span>
         <small id="automaticThrottleHelp" class="m"></small>
       </span>
       <input id="automaticThrottle" type="checkbox">
+    </label>
+    <label class="setting-row" for="brakeForce">
+      <span>Braking force<small class="m">Higher value = the car slows down faster</small></span>
+      <span class="sensitivity-control"><input id="brakeForce" type="range" min="50" max="300" step="10"><output id="brakeForceValue" for="brakeForce"></output></span>
+    </label>
+    <label class="setting-row" for="scAuto">
+      <span>Safety Car autopilot<small class="m">The car drives itself while the Safety Car is out</small></span>
+      <input id="scAuto" type="checkbox">
     </label>
     <label class="setting-row" for="transmissionMode">
       <span>
@@ -55,38 +67,87 @@
         <small id="steeringSensitivityHelp" class="m"></small>
       </span>
       <span class="sensitivity-control">
-        <input id="steeringSensitivity" type="range" min="10" max="150" step="5">
+        <input id="steeringSensitivity" type="range" min="10" max="300" step="5">
         <output id="steeringSensitivityValue" for="steeringSensitivity"></output>
       </span>
     </label>
+    <label class="setting-row" for="themeSelect">
+      <span>
+        <span id="themeLabel">Theme</span>
+        <small id="themeHelp" class="m">Dark or light interface</small>
+      </span>
+      <select id="themeSelect">
+        <option value="dark">Dark</option>
+        <option value="light">Light</option>
+      </select>
+    </label>
+    <label class="setting-row" for="mapScale">
+      <span>
+        <span id="mapScaleLabel"></span>
+        <small id="mapScaleHelp" class="m"></small>
+      </span>
+      <span class="sensitivity-control">
+        <input id="mapScale" type="range" min="60" max="200" step="5">
+        <output id="mapScaleValue" for="mapScale"></output>
+      </span>
+    </label>
+    <div class="setting-block" id="controlsBlock">
+      <div class="setting-block-title" id="controlsTitle"></div>
+      <p class="m" id="controlsHelp"></p>
+      <div id="controlsList" class="controls-list"></div>
+      <button id="controlsReset" type="button" class="secondary"></button>
+    </div>
+    <button id="btnEditDriver" type="button" class="secondary"></button>
     <button id="settingsClose" type="button"></button>
   </div>
 </div>
 <script src="js/core.js?v=20261206-5"></script>
-<script src="js/data.js?v=20261210-lanes"></script>
+<script src="js/data.js?v=pits"></script>
 <script src="js/tyres.js?v=20261210-lanes"></script>
 <script src="js/utils.js?v=20261206-5"></script>
-<script src="js/i18n.js?v=20261206-7"></script>
-<script src="js/geodata.js?v=20261206-5"></script>
+<script src="js/i18n.js?v=20261218-2026"></script>
+<script src="js/geodata.js?v=20261227-shape"></script>
 <script src="js/audio.js?v=20261206-5"></script>
-<script src="js/state.js?v=20261206-17"></script>
+<script src="js/state.js?v=wall"></script>
 <script src="js/engineer.js?v=20261206-5"></script>
-<script src="js/track.js?v=20261210-lanes"></script>
-<script src="js/scenery.js?v=20261206-5"></script>
-<script src="js/crowd.js?v=20261206-5"></script>
+<script src="js/track.js?v=wall"></script>
+<script src="js/scenery.js?v=facade-textures-20261229"></script>
+<script src="js/crowd.js?v=20261225-rain3"></script>
 <script src="js/stadium.js?v=20261206-5"></script>
-<script src="js/marshals.js?v=20261206-5"></script>
+<script src="js/marshals.js?v=20261219-trackside"></script>
+<script src="js/paddock.js?v=once"></script>
+<script src="js/streets.js?v=once"></script>
 <script src="js/track-utils.js?v=20261210-lanes"></script>
-<script src="js/race.js?v=20261210-lanes"></script>
-<script src="js/player.js?v=20261210-lanes"></script>
-<script src="js/ai.js?v=20261206-10"></script>
-<script src="js/update.js?v=20261210-lanes"></script>
-<script src="js/car-render.js?v=20261209-garage"></script>
-<script src="js/render.js?v=20261210-lanes"></script>
-<script src="js/ui.js?v=20261209-garage"></script>
-<script src="js/input.js?v=20261206-6"></script>
+<script src="js/race.js?v=20261226-solo"></script>
+<script src="js/player.js?v=dent"></script>
+<script src="js/ai.js?v=mv"></script>
+<script src="js/update.js?v=fuel"></script>
+<script src="js/car-render.js?v=20261219-trackside"></script>
+<script src="js/render.js?v=fuel"></script>
+<script src="js/career.js?v=20261216"></script>
+<script src="js/ui.js?v=cls"></script>
+<script src="js/input.js?v=20261224-fix"></script>
 <script src="js/drift-controls.js?v=20261206-11"></script>
 <script src="js/intro.js?v=20261208-4"></script>
+<script src="js/extras.js?v=cls"></script>
+<script src="js/rescue.js?v=cls"></script>
+<script src="js/stewards.js?v=late"></script>
+<script src="js/more.js?v=fix1"></script>
+<script src="js/depth.js?v=tex"></script>
+<script src="js/people.js?v=1"></script>
+<script src="js/life.js?v=once"></script>
+<script src="js/wind.js?v=detail"></script>
+<script src="js/street-life.js?v=safe"></script>
+<script src="js/briefing.js?v=1"></script>
+<script src="js/harbour.js?v=safe"></script>
+<script src="js/ground.js?v=pave"></script>
+<script src="js/pits.js?v=1"></script>
 <script src="js/main.js?v=20261208-2"></script>
+<script src="js/detail.js?v=2"></script>
+<script src="js/barriers.js?v=1"></script>
+<script src="js/racing.js?v=wide"></script>
+<script src="js/fuel.js?v=1"></script>
+<script src="js/fights.js?v=1"></script>
+<script src="js/runoff.js?v=2"></script>
 </body>
 </html>

@@ -1,25 +1,32 @@
 /* Tyre wear, temperature and grip model */
 // grip/pace vs wear: gentle until the compound's cliff, then it drops away fast (soft first, hard last)
-const tfc = (w, t) => { const c = TYR[t].cliff; return w < c ? 1 - .06 * Math.pow(w / c, 1.5) : 1 - .06 - .34 * (w - c) / (100 - c); };
+const tfc = (w, t) => { const c = TYR[t].cliff; return w < c ? 1 - .08 * Math.pow(w / c, 1.35) : Math.max(0.52, 1 - .08 - .48 * Math.pow((w - c) / Math.max(1, 100 - c), 1.15)); };
 // Working windows °C [lo, hi] – wider so normal pace stays in range
 const TWIN = [[85, 115], [90, 120], [95, 128], [65, 100], [35, 75]];
 // Softs still heat a bit faster than hards, but not aggressively
 const THEAT = [0.92, 0.88, 0.82, 0.86, 0.80];
-function tyreGrip(temp, t) {
+function tyreGrip(temp, t, car) {
   const [lo, hi] = TWIN[t];
   const peak = lo + (hi - lo) * 0.55;
+  let g;
   if (temp < lo) {
     const u = (lo - temp) / 50;
-    return Math.max(0.55, 1 - 0.45 * u * u);
-  }
-  if (temp > hi) {
+    g = Math.max(0.55, 1 - 0.45 * u * u);
+  } else if (temp > hi) {
     // Mild loss just above window; only bites hard when well over
     const u = (temp - hi) / 40;
-    return Math.max(0.7, 1 - 0.12 * u - 0.12 * u * u);
+    g = Math.max(0.7, 1 - 0.12 * u - 0.12 * u * u);
+  } else {
+    const span = (hi - lo) * 0.5;
+    const d = (temp - peak) / span;
+    g = 1 - 0.03 * d * d;
   }
-  const span = (hi - lo) * 0.5;
-  const d = (temp - peak) / span;
-  return 1 - 0.03 * d * d;
+  // Graining (temporary) and blistering (lasting) reduce usable grip
+  if (car) {
+    if (car.grain > 0) g *= 1 - 0.18 * Math.min(1, car.grain);
+    if (car.blister > 0) g *= 1 - car.blister;
+  }
+  return g;
 }
 // Tyre blankets: fresh sets sit in warmers before they are fitted, so they go on already warm –
 // but still a little under the working window, like real F1 (blankets ~70 °C, the window starts higher).
@@ -72,11 +79,27 @@ function heatTyre(c, dt, fw, lat, brake, throttle, inPit, weave) {
   const cool = (0.95 + air) * rainCool * pitCool * scCool;
   c.tyreT = (c.tyreT == null ? 70 : c.tyreT) + (heatIn - cool * Math.max(0.22, (c.tyreT - amb) / 50)) * dt;
   c.tyreT = Math.max(18, Math.min(145, c.tyreT));
-  if (c.tyreT < lo - 8 && latLoad > 0.4)
-    c.w = Math.min(100, (c.w || 0) + (lo - c.tyreT) * 0.003 * latLoad * dt);
-  // Blister only after sustained overheat well above the window
-  if (c.tyreT > hi + 14)
-    c.w = Math.min(100, (c.w || 0) + (c.tyreT - hi) * 0.005 * dt);
+
+  // ── Graining (cold + high lateral load) ─────────────────────
+  // When the surface is still below the working window and the car is
+  // loaded, rubber tears in small grains. Extra wear + temporary grip
+  // penalty that fades once the tyre is fully up to temperature.
+  if (c.tyreT < lo - 4 && latLoad > 0.35 && !inPit) {
+    const grain = (lo - c.tyreT) / 30 * latLoad;
+    c.w = Math.min(100, (c.w || 0) + grain * 0.012 * dt);
+    c.grain = Math.min(1, (c.grain || 0) + grain * 0.35 * dt);
+  } else {
+    c.grain = Math.max(0, (c.grain || 0) - 0.18 * dt); // cleans once warm
+  }
+
+  // ── Blistering (sustained overheat) ─────────────────────────
+  // Prolonged time well above the window cooks the tread → permanent
+  // wear acceleration and a small lasting grip deficit (c.blister).
+  if (c.tyreT > hi + 10 && !inPit) {
+    const over = (c.tyreT - hi) / 25;
+    c.w = Math.min(100, (c.w || 0) + over * 0.018 * dt);
+    c.blister = Math.min(0.22, (c.blister || 0) + over * 0.006 * dt);
+  }
 }
 
 // Lateral grip vs speed = mechanical grip + downforce, and downforce grows with v².

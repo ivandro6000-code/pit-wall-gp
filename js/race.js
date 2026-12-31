@@ -20,11 +20,15 @@ function setup(ci, laps, tm, slot, ty0, mode) {
   }
   const weather = WX[wxIdx];
 
-  // Team strength – full race pace, slight spread front to back
-  const teamStr = [1.03, 1.025, 1.02, 1.022, 1.008, 1.0, 0.995, 0.99, 0.985, 0.98];   // AI baseline raised: was 1.00 … 0.92
-  for (let k = 0; k < 20; k++) {
+  // Team strength – full race pace, slight spread front to back (2026 order)
+  // RBR, Ferrari, Mercedes, McLaren, Aston, Alpine, Williams, Racing Bulls, Haas, Audi, Cadillac
+  const teamStr = [1.028, 1.022, 1.030, 1.025, 1.005, 0.998, 0.995, 0.992, 0.988, 0.985, 0.978];
+  // The player's three-letter code must not match another driver's (e.g. "Hamza" -> HAM)
+  let myCode = typeof playerCode === 'function' ? playerCode() : 'YOU';
+  if (DRIVERS.some((d, i) => i !== tm * 2 + 1 && d[0] === myCode)) myCode = 'YOU';
+  for (let k = 0; k < DRIVERS.length; k++) {
     const t = k >> 1;
-    const me = k == tm * 2 + 1;
+    const me = k === tm * 2 + 1;
     const tr = DRIVER_TRAITS[DRIVERS[k][0]] || [0, .7, .7, 0, .8];
     const sk = me ? 1 : ((teamStr[t] || 0.98) + tr[0]) * (0.996 + Math.random() * 0.008);
     // AI always puts the right rubber on for the weather (never hards in the rain)
@@ -34,8 +38,8 @@ function setup(ci, laps, tm, slot, ty0, mode) {
     else if (mode === 'quali') aiTyre = 0;                // dry quali → soft
     else aiTyre = Math.random() * 3 | 0;                  // dry race → S/M/H
     cars.push({
-      code: me ? 'YOU' : DRIVERS[k][0],
-      name: me ? 'You' : DRIVERS[k][1],
+      code: me ? myCode : DRIVERS[k][0],
+      name: me ? ((typeof PROFILE !== 'undefined' && PROFILE.name) ? PROFILE.name : 'You') : DRIVERS[k][1],
       col: TM[t][1],
       team: t,
       skill: sk, q: sk + (Math.random() - 0.5) * 0.004, me,
@@ -48,7 +52,8 @@ function setup(ci, laps, tm, slot, ty0, mode) {
       garageSlot: k % 2,
       v: 0, w: 0, t: me ? ty0 : aiTyre, tyreT: mode === 'race' ? blanketTemp(me ? ty0 : aiTyre) : 30, blanket: true,
       dmg: 0, best: 0, last: 0, ls: 0, lapN: 0,
-      hold: 0, pit: 0, lp: -1, off: 0, lane: 0, tOff: 0, pl: 0
+      hold: 0, pit: 0, lp: -1, off: 0, lane: 0, tOff: 0, pl: 0,
+      grain: 0, blister: 0
     });
   }
 
@@ -79,7 +84,8 @@ function setup(ci, laps, tm, slot, ty0, mode) {
     cars.forEach(c => { if (!g2.includes(c)) g2.push(c); });
   } else {
     g2 = cars.filter(c => !c.me).sort((a, b) => b.q - a.q);
-    g2.splice(Math.max(0, Math.min(19, slot | 0)), 0, me);
+    const last = Math.max(0, g2.length); // insert index = last place among final grid
+    g2.splice(Math.max(0, Math.min(last, slot | 0)), 0, me);
   }
 
   const isRace = mode === 'race';
@@ -109,7 +115,9 @@ function setup(ci, laps, tm, slot, ty0, mode) {
       c.off = 0;
       c.lane = 0;
       // Stagger AI releases; the player's car auto-releases after a short pause.
-      c.releaseAt = c.me ? 3 : 4 + Math.random() * (mode === 'quali' ? 55 : 90);
+      // Stagger releases so pit lane does not pack up; teammates get extra gap
+      const teamMateBoost = (k % 2) * (6 + Math.random() * 8);
+      c.releaseAt = c.me ? 3 : 5 + teamMateBoost + Math.random() * (mode === 'quali' ? 50 : 85);
       const p = garagePose(tPit, 0);                    // parked nose-in inside the bay
       c.x = p[0]; c.y = p[1]; c.a = p[2];
     }
@@ -131,7 +139,8 @@ function setup(ci, laps, tm, slot, ty0, mode) {
     secT: [0, 0, 0], secBest: [0, 0, 0], secLast: [0, 0, 0],
     secI: 0, secClock: 0,
     dtPen: 0, sgPen: 0, timePen: 0, dtBy: 0,
-    servingSG: false, servingDT: false, servingTimePen: false
+    servingSG: false, servingDT: false, servingTimePen: false,
+    grain: 0, blister: 0
   });
   me.team = tm;
   me.lapLog = [];
@@ -182,6 +191,7 @@ function setup(ci, laps, tm, slot, ty0, mode) {
     startSfx: false, goSfx: false
   };
 
+  applySolo();
   $('#wxInd').textContent = weather.icon + ' ' + weatherName(wxIdx);
   const intro = mode === 'practice' ? et('introPractice') : mode === 'quali' ? et('introQuali') : et('introRace');
   setTimeout(() => eng(et('pre') + intro + et('wx', weatherName(wxIdx))), 600);
@@ -240,7 +250,14 @@ function exitPit() {
   m.v = 70;
 }
 
-const tlNote = s => { R.note = s; R.noteT = 4; };
+const tlNote = s => { R.note = s; R.noteT = 4; R.noteFia = false; };
+/** Steward / FIA notice – shows the FIA mark on the banner */
+const fiaNote = (s, kind) => {
+  R.note = s;
+  R.noteT = kind === 'penalty' ? 5.5 : 4.5;
+  R.noteFia = true;
+  R.noteKind = kind || 'warn'; // 'warn' | 'penalty'
+};
 function speakEng(s) {
   try {
     if (!window.speechSynthesis) return;
@@ -410,6 +427,14 @@ function engFeedback(m, entry) {
 function engineerTick(dt) {
   if (!R || !R.go || R.me.fin || R.me.dnf) return;
   if (R.engT > 0) R.engT -= dt;
+  // One-shot “good luck” after the start / session release
+  if (!R.goodLuckSaid && R.t > 0.4 && R.t < 8) {
+    R.goodLuckSaid = true;
+    const modeKey = R.mode === 'race' ? 'goodLuckRace' : R.mode === 'quali' ? 'goodLuckQuali' : 'goodLuckPractice';
+    eng(et('pre') + (et(modeKey) || et('goodLuck') || 'Good luck – radio is open.'));
+    R.engCD = 6;
+    return;
+  }
   R.engCD = (R.engCD || 0) - dt;
   if (R.engCD > 0) return;
 
@@ -434,6 +459,10 @@ function engineerTick(dt) {
     msg = et('dryWetTyre');
   else if (m.dz && m.dz[0] > 60)
     msg = et('fwDmg');
+  else if (m.w >= (TYR[m.t].cliff || 70) + 8)
+    msg = et('tyreCliff', TYR[m.t].n, Math.round(m.w));
+  else if (m.w >= (TYR[m.t].cliff || 70) - 3 && left > 1)
+    msg = et('tyreCliffWarn', TYR[m.t].n, Math.round(m.w));
   else if (m.w > 82)
     msg = et('tyreDone');
   else if (m.w > 68 && left > 2)
@@ -458,19 +487,31 @@ function engineerTick(dt) {
     msg = et('lastLap');
   else if (m.ers < 20 && !R.sc)
     msg = et('ersLow');
-  else if (R.t > 15 && Math.random() < 0.4) {
-    const gap = m.rk > 0 ? R.o[m.rk - 1].D - m.D : 0;
-    if (Math.random() < 0.3) msg = engJoke();                       // the engineer likes a joke now and then
-    else if (m.rk === 0) msg = et('leading');
-    else if (gap > 0 && gap < 80) msg = et('drsClose');
-    else msg = et('pPos', m.rk + 1);
+  else if (R.t > 8) {
+    // Gaps to car ahead / behind (distance → rough time at race pace)
+    const ahead = m.rk > 0 ? R.o[m.rk - 1] : null;
+    const behind = (R.o && m.rk < R.o.length - 1) ? R.o[m.rk + 1] : null;
+    const gapA = ahead ? Math.max(0, ahead.D - m.D) : 0;
+    const gapB = behind ? Math.max(0, m.D - behind.D) : 0;
+    const secA = gapA / 55; // rough conversion for radio callouts
+    const secB = gapB / 55;
+    if (Math.random() < 0.45) {
+      if (ahead && gapA > 0 && gapA < 400)
+        msg = et('gapAhead', ahead.code || 'P' + m.rk, secA < 0.8 ? secA.toFixed(2) : secA.toFixed(1));
+      else if (behind && gapB > 0 && gapB < 400)
+        msg = et('gapBehind', behind.code || 'P' + (m.rk + 2), secB < 0.8 ? secB.toFixed(2) : secB.toFixed(1));
+      else if (m.rk === 0) msg = et('leading');
+      else if (gapA > 0 && gapA < 80) msg = et('drsClose');
+      else if (Math.random() < 0.25) msg = engJoke();
+      else msg = et('pPos', m.rk + 1);
+    }
   }
 
   if (msg) {
     eng(et('pre') + msg);
-    R.engCD = 12 + Math.random() * 10;
+    R.engCD = 10 + Math.random() * 8;
   } else {
-    R.engCD = 4;
+    R.engCD = 3.5;
   }
 }
 
@@ -573,45 +614,63 @@ function ahead(c) {
   return a;
 }
 
-// Dirty air: loss of front grip when following closely (wake of the car ahead)
+// Dirty air: loss of front grip when following closely (wake of the car ahead).
+// Ground-effect era cars still lose significant front downforce in the turbulent
+// wake; the penalty is strongest inside ~1 s and fades by ~2.5–3 s gap.
 function dirtyAir(m) {
   if (!R || R.sc || R.scPhase || R.flag === 1 || R.flag === 4) return 1;
   const a = ahead(m);
   if (!a || a.D == null) return 1;
   const gap = a.D - m.D;
-  if (gap <= 0 || gap > 160) return 1;
-  // Full hit under ~0.4s gap, fades out by ~160 units
-  const close = 1 - Math.min(1, gap / 160);
-  return 1 - 0.22 * close * close; // up to ~22% front-aero loss
+  if (gap <= 0 || gap > 220) return 1;
+  // Full hit under ~0.5 s gap, measurable out to ~220 units
+  const close = 1 - Math.min(1, gap / 220);
+  // Up to ~32 % front-aero loss when glued to the car ahead
+  return 1 - 0.32 * close * close;
 }
 
 // +5s / +10s time penalty: served at next pit stop BEFORE crew works, or added at finish
+// FP / Quali: no time penalties – only lap invalidation is used elsewhere.
 function issueTimePen(m, sec, reason) {
+  if (R && R.mode !== 'race') {
+    if (m.me) fiaNote('FIA · Warning – ' + reason + ' · lap time deleted', 'warn');
+    if (m.me) m.lapBad = true;
+    return;
+  }
   m.timePen = (m.timePen || 0) + sec;
   const who = m.me ? 'YOU' : (m.code || 'AI');
-  tlNote('+' + sec + 's → ' + who + ' – ' + reason);
+  fiaNote('FIA · +' + sec + 's → ' + who + ' – ' + reason, 'penalty');
   if (m.me) engSay('timePenSet', sec);
   Audio.sfx('collision');
 }
 // Drive-through: enter pit lane, do not stop, exit (FIA-style)
 function issueDT(m, reason) {
+  if (R && R.mode !== 'race') {
+    if (m.me) fiaNote('FIA · Warning – ' + reason + ' · lap time deleted', 'warn');
+    if (m.me) m.lapBad = true;
+    return;
+  }
   m.dtPen = (m.dtPen || 0) + 1;
   m.dtBy = Math.floor(Math.max(0, m.D) / L) + 3;
   if (m.me) R.pitReq = 1;
   const who = m.me ? 'YOU' : (m.code || 'AI');
-  tlNote('DRIVE-THROUGH → ' + who + ' – ' + reason);
+  fiaNote('FIA · DRIVE-THROUGH → ' + who + ' – ' + reason, 'penalty');
   if (m.me) engSay('dtSet');
-  // AI serves DT by pitting soon
   if (!m.me) m.pl = Math.floor(Math.max(0, m.D) / L) + 1;
   Audio.sfx('collision');
 }
 // Stop-go: stop at YOUR team box for 10s; crew cannot work (no tyres/wing)
 function issueSG(m, reason) {
+  if (R && R.mode !== 'race') {
+    if (m.me) fiaNote('FIA · Warning – ' + reason + ' · lap time deleted', 'warn');
+    if (m.me) m.lapBad = true;
+    return;
+  }
   m.sgPen = (m.sgPen || 0) + 1;
   m.dtBy = Math.floor(Math.max(0, m.D) / L) + 3;
   if (m.me) R.pitReq = 1;
   const who = m.me ? 'YOU' : (m.code || 'AI');
-  tlNote('STOP-GO 10s → ' + who + ' – ' + reason);
+  fiaNote('FIA · STOP-GO 10s → ' + who + ' – ' + reason, 'penalty');
   if (m.me) engSay('sgSet');
   if (!m.me) { m.pl = Math.floor(Math.max(0, m.D) / L) + 1; m.sgAI = 10; }
   Audio.sfx('collision');
@@ -653,3 +712,233 @@ function secColor(t, bestPersonal, bestSession) {
   if (bestPersonal && t <= bestPersonal + 0.001) return '#4d4'; // green – personal best
   return '#fd3'; // yellow – slower
 }
+
+
+// ── Pre-race track flyover (important corners + grid) ─────────
+/**
+ * Pre-race package modelled on modern F1 games / broadcast opens:
+ *  1) Establish – wide shot of the start/finish
+ *  2) Grid walk – continuous camera dolly from pole to the back with name plates
+ *  3) Circuit tour – smooth path around the track + landmarks
+ *  4) Settle on the player’s grid slot before lights / formation
+ */
+function startTrackFlyover() {
+  if (!R || !N || !X) return;
+  if (typeof buildLandmarks === 'function' && (!LANDMARKS || !LANDMARKS.length)) {
+    const ci = (typeof weekend !== 'undefined' && weekend.ci != null) ? weekend.ci : (R.ci | 0);
+    try { buildLandmarks(ci | 0); } catch (e) {}
+  }
+
+  const byCode = {};
+  if (R.cars) for (const c of R.cars) byCode[c.code] = c;
+
+  // Grid in race order: pole (P1) → last  (F1 game / TV style)
+  const slots = (typeof GRID_SLOTS !== 'undefined' && GRID_SLOTS.length)
+    ? GRID_SLOTS.slice().sort((a, b) => a.pos - b.pos)
+    : [];
+  const gridDrivers = slots.map(s => {
+    const car = byCode[s.code];
+    const p = at(s.D, s.off || 0);
+    return {
+      pos: s.pos,
+      code: s.code,
+      name: (car && car.name) ? car.name : s.code,
+      col: s.col || (car && car.col) || '#888',
+      me: !!(s.me || (car && car.me)),
+      x: p[0], y: p[1],
+      D: s.D, off: s.off
+    };
+  });
+
+  // Dense smooth circuit path
+  const path = [];
+  const samples = 56;
+  for (let k = 0; k <= samples; k++) {
+    const frac = k / samples;
+    const i = Math.floor(frac * N) % N;
+    path.push({
+      x: X[i], y: Y[i],
+      z: 0.88 + 0.1 * Math.sin(frac * Math.PI * 2)
+    });
+  }
+  if (LANDMARKS && LANDMARKS.length) {
+    for (const L of LANDMARKS) {
+      let best = 0, bestD = 1e15;
+      for (let k = 0; k < path.length; k++) {
+        const d = (path[k].x - L.x) ** 2 + (path[k].y - L.y) ** 2;
+        if (d < bestD) { bestD = d; best = k; }
+      }
+      const label = L.type ? String(L.type).replace(/^\w/, c => c.toUpperCase()) : 'Landmark';
+      for (let s = -4; s <= 4; s++) {
+        const idx = best + s;
+        if (idx < 1 || idx >= path.length - 1) continue;
+        const u = 1 - Math.abs(s) / 5;
+        const blend = u * u * (3 - 2 * u) * 0.8;
+        path[idx] = {
+          x: path[idx].x + (L.x - path[idx].x) * blend,
+          y: path[idx].y + (L.y - path[idx].y) * blend,
+          z: path[idx].z + 0.32 * blend,
+          label: s === 0 ? label : path[idx].label
+        };
+      }
+    }
+  }
+
+  const circuitName = (typeof C !== 'undefined' && weekend && C[weekend.ci])
+    ? C[weekend.ci][0]
+    : 'Grand Prix';
+
+  // Timings (broadcast-style, not rushed)
+  const establishDur = 2.4;
+  const perCar = 0.72;          // continuous dolly – time budget per grid slot
+  const gridDur = Math.max(4, gridDrivers.length * perCar);
+  const tourDur = 12;
+  const settleDur = 2.2;
+
+  // Start camera above pole / start line
+  let sx = X[0], sy = Y[0];
+  if (gridDrivers[0]) { sx = gridDrivers[0].x; sy = gridDrivers[0].y; }
+
+  R.flyover = {
+    t: 0,
+    phase: 'establish', // establish → grid → tour → settle
+    circuitName,
+    gridDrivers,
+    path,
+    establishDur,
+    gridDur,
+    tourDur,
+    settleDur,
+    perCar,
+    focusIdx: 0,
+    sx, sy, sz: 0.7,
+    label: circuitName
+  };
+  R.flyoverSkip = false;
+  R.gridIntro = null;
+  R.cx = sx; R.cy = sy; R.flyZ = 0.7;
+  // Park every car on its painted grid box for the open (formation still uses D behind the line)
+  if (R.cars && gridDrivers.length) {
+    const byCode = {};
+    for (const c of R.cars) byCode[c.code] = c;
+    for (const d of gridDrivers) {
+      const c = byCode[d.code];
+      if (!c) continue;
+      c.x = d.x; c.y = d.y;
+      const ang = at(d.D, d.off || 0)[2];
+      c.a = ang;
+      c.v = 0; c.vx = 0; c.vy = 0;
+      c.blanket = true;
+      // Keep logical grid D for lights; visual matches the slot
+      if (c.gridPos) {
+        c.D = -c.gridPos * 40;
+        c.off = d.off;
+        c.lane = d.off;
+      }
+    }
+  }
+  if (typeof tlNote === 'function') tlNote('Race open – Space / Enter to skip');
+}
+
+function updateFlyover(dt) {
+  if (!R || !R.flyover) return false;
+  const f = R.flyover;
+  if (R.flyoverSkip) {
+    R.flyover = null; R.flyZ = null; R.gridIntro = null;
+    return false;
+  }
+  f.t += dt;
+
+  let targetX = f.sx, targetY = f.sy, targetZ = f.sz;
+  let label = f.label;
+  R.gridIntro = null;
+
+  const ease = (t) => t * t * (3 - 2 * t);
+
+  if (f.phase === 'establish') {
+    // Wide establishing shot drifting slightly along the start straight
+    const u = Math.min(1, f.t / f.establishDur);
+    const i0 = 0;
+    const i1 = Math.min(N - 1, Math.floor(N * 0.06));
+    targetX = X[i0] + (X[i1] - X[i0]) * ease(u);
+    targetY = Y[i0] + (Y[i1] - Y[i0]) * ease(u);
+    targetZ = 0.65 + 0.1 * u;
+    label = f.circuitName;
+    if (f.t >= f.establishDur) { f.phase = 'grid'; f.t = 0; }
+  }
+
+  if (f.phase === 'grid') {
+    const drivers = f.gridDrivers || [];
+    if (!drivers.length) {
+      f.phase = 'tour'; f.t = 0;
+    } else {
+      // Continuous parameter along the whole grid (no hard cuts)
+      const u = Math.min(0.999, f.t / f.gridDur);
+      const ue = ease(u);
+      const fIdx = ue * (drivers.length - 1);
+      const i = Math.min(drivers.length - 2, Math.floor(fIdx));
+      const local = fIdx - i;
+      const s = ease(local);
+      const a = drivers[i], b = drivers[i + 1];
+      targetX = a.x + (b.x - a.x) * s;
+      targetY = a.y + (b.y - a.y) * s;
+      targetZ = 1.5;
+      // Focus card on the nearer driver
+      const focus = s < 0.5 ? a : b;
+      f.focusIdx = focus.pos - 1;
+      R.gridIntro = [focus]; // single lower-third style plate
+      label = 'P' + focus.pos + '  ' + focus.name;
+      if (f.t >= f.gridDur) { f.phase = 'tour'; f.t = 0; R.gridIntro = null; }
+    }
+  }
+
+  if (f.phase === 'tour') {
+    const path = f.path || [];
+    if (path.length < 2) { f.phase = 'settle'; f.t = 0; }
+    else {
+      const u = Math.min(1, f.t / f.tourDur);
+      const ue = ease(u);
+      const segF = ue * (path.length - 1);
+      const i = Math.min(path.length - 2, Math.floor(segF));
+      const local = segF - i;
+      const s = ease(local);
+      const a = path[i], b = path[i + 1];
+      const p0 = path[Math.max(0, i - 1)];
+      const p3 = path[Math.min(path.length - 1, i + 2)];
+      const t2 = s * s, t3 = t2 * s;
+      const cr = (q0, q1, q2, q3) =>
+        0.5 * ((2 * q1) + (-q0 + q2) * s + (2 * q0 - 5 * q1 + 4 * q2 - q3) * t2 + (-q0 + 3 * q1 - 3 * q2 + q3) * t3);
+      targetX = cr(p0.x, a.x, b.x, p3.x);
+      targetY = cr(p0.y, a.y, b.y, p3.y);
+      targetZ = (a.z || 1) + ((b.z || 1) - (a.z || 1)) * s;
+      label = b.label || a.label || 'Circuit tour';
+      if (u >= 1) { f.phase = 'settle'; f.t = 0; }
+    }
+  }
+
+  if (f.phase === 'settle') {
+    // Frame the player’s grid slot like the game handing control back
+    const me = (f.gridDrivers || []).find(d => d.me) || (f.gridDrivers || [])[0];
+    if (me) {
+      targetX = me.x; targetY = me.y; targetZ = 1.35;
+      label = me.me ? ('Your grid – P' + me.pos) : ('P' + me.pos + '  ' + me.name);
+      R.gridIntro = [me];
+    }
+    if (f.t >= f.settleDur) {
+      R.flyover = null; R.flyZ = null; R.gridIntro = null;
+      return false;
+    }
+  }
+
+  // Soft follow – broadcast crane feel (no snaps)
+  const k = 1 - Math.exp(-dt * 2.6);
+  f.sx += (targetX - f.sx) * k;
+  f.sy += (targetY - f.sy) * k;
+  f.sz += (targetZ - f.sz) * k;
+  R.cx = f.sx;
+  R.cy = f.sy;
+  R.flyZ = f.sz;
+  f.label = label;
+  return true;
+}
+
